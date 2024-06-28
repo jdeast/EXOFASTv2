@@ -125,6 +125,7 @@ if n_elements(ra) ne 0 and n_elements(dec) ne 0 then begin
 endif
 
 if n_elements(ticid) eq 0 then message, 'TICID is required'
+ticid = strtrim(ticid,2) ;; allow long/int TIC IDs
 if n_elements(priorfile) eq 0 then priorfile = ticid + '.priors'
 if n_elements(sedfile) eq 0 then sedfile = ticid + '.sed'
 if n_elements(gaiaspfile) eq 0 then gaiaspfile = ticid + '.Gaia.sed'
@@ -132,9 +133,11 @@ if n_elements(gaiaspfile) eq 0 then gaiaspfile = ticid + '.Gaia.sed'
 dist = 120d0
 galdist=dist
 
-;; query TICv8 for the TIC ID
+;; TIC ID is acceptable as TIC#### or just ####
+if strupcase(strmid(ticid,0,3<strlen(ticid))) eq 'TIC' then ticid = strmid(ticid,3,strlen(ticid))
+   
+;; query TICv8.2 for the TIC ID
 if strtrim(long(ticid),2) eq ticid then begin
-;   qtic = Exofast_Queryvizier('IV/38/tic','TIC ' + strtrim(ticid,2),/allcolumns,cfa=cfa)
    qtic = Exofast_Queryvizier('IV/39/tic82','TIC ' + strtrim(ticid,2),/allcolumns,cfa=cfa)
 endif else begin
    ;; query by supplied name (less robust)
