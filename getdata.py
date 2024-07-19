@@ -240,7 +240,6 @@ for search_result in search_results[to_download]:
 
     # are they all bad?
     if ngood == 0:
-        ipdb.set_trace()
         print("WARNING: no good points after sigma clipping")
         print("Skipping lightcurve " + sector + ' ' + exptime + ' ' + author)
         continue
