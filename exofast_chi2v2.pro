@@ -284,10 +284,10 @@ if nbad gt 0 then begin
    return, !values.d_infinity
 endif
 
-;; -10 < [Fe/H] < 2 
+;; -10 < [Fe/H] < 2
 bad = where(ss.star.feh.value lt -10d0 or ss.star.feh.value gt 2d0 ,nbad)
 if nbad gt 0 then begin
-   if ss.debug or ss.verbose then printandlog, 'teff is bad (' + strtrim(ss.star[bad].teff.value,2) + ')', ss.logname
+   if ss.debug or ss.verbose then printandlog, '[Fe/H] is bad (' + strtrim(ss.star[bad].feh.value,2) + ')', ss.logname
    return, !values.d_infinity
 endif
 
@@ -404,7 +404,8 @@ endif
 
 ;; derive the model parameters from the step parameters
 ;; (returns -1 if can't be derived due to non-physical inputs)
-if step2pars(ss,verbose=(ss.debug or ss.verbose),logname=ss.logname) eq -1 then begin
+bad = step2pars(ss,verbose=(ss.debug or ss.verbose),logname=ss.logname)
+if bad then begin
    if ss.debug or ss.verbose then printandlog, 'stellar system is bad', ss.logname
    return, !values.d_infinity
 endif
@@ -853,6 +854,11 @@ for i=0L, ss.nstars-1 do begin
                       strtrim(ss.star[i].mstar.value,2) + ' > 0.7); ignore at beginning. Otherwise, ' + $
                       'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
 
+      if (ss.star[i].feh.value lt -0.6d0 or ss.star[i].feh.value gt 0.4d0) and ss.verbose then $
+         printandlog, 'WARNING: MANN not applicable ([Fe/H] = ' + $
+                      strtrim(ss.star[i].feh.value,2) + '); ignore at beginning. Otherwise, ' + $
+                      'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
+
       ;; add "prior" penalties
       if ss.mannrad[i] then begin
          rstarpenalty = ((ss.star[i].rstar.value - rstar_prior)/urstar)^2
@@ -939,7 +945,8 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
                                   debug=ss.debug, psname=epsname,$
                                   range=ss.sedrange,specphotpath=ss.specphotpath, $
                                   sperrscale=ss.specphot.sperrscale.value,$
-                                  spzeropoint=ss.specphot.spzeropoint.value)
+                                  spzeropoint=ss.specphot.spzeropoint.value,$
+                                  computesynk=(ss.mannsynrad or ss.mannsynmass), synk=synk)
    endif else begin
       ;; Keivan Stassun's SED
       junk = exofast_sed(ss.star.fluxfile, teffsed, $
@@ -966,6 +973,53 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
    if ss.verbose then $
       printandlog, 'SED penalty = ' + strtrim(sedchi2,2), ss.logname
 
+   ;; constrain the mass and radius with Mann+ and synthetic K-band mags
+   for i=0L, ss.nstars-1 do begin
+      if ss.mannsynrad[i] or ss.mannsynmass[i] then begin
+
+         ;; penalize the fit for deviating from the synthetic magnitude
+         chi2 += ((ss.star[i].appks.value - synk[i])/0.02d0)^2
+
+         ;; print some warnings
+         if (ss.star[i].mstar.value gt 0.7d0 or ss.star[i].mstar.value lt 0.075d0) and ss.verbose then $
+            printandlog, 'WARNING: MANN not applicable (mstar = ' + $
+                         strtrim(ss.star[i].mstar.value,2) + '); ignore at beginning. Otherwise, ' + $
+                         'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
+         
+         if (ss.star[i].feh.value lt -0.6d0 or ss.star[i].feh.value gt 0.4d0) and ss.verbose then $
+            printandlog, 'WARNING: MANN not applicable ([Fe/H] = ' + $
+                         strtrim(ss.star[i].feh.value,2) + '); ignore at beginning. Otherwise, ' + $
+                         'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
+
+         ;; use the apparent magnitude to predict mstar and rstar
+         massradius_mann, ss.star[i].appks.value, mstar_prior, rstar_prior, $
+                          feh=ss.star[i].feh.value, $
+                          sigma_rstar=urstar, sigma_mstar=umstar,$
+                          distance=ss.star[i].distance.value
+         
+         ;; add "prior" penalties
+         if ss.mannsynrad[i] then begin
+            rstarpenalty = ((ss.star[i].rstar.value - rstar_prior)/urstar)^2
+            if ~finite(rstarpenalty) then begin
+               if ss.debug or ss.verbose then printandlog, 'synthetic K band rstar is bad', ss.logname
+               return, !values.d_infinity
+            endif
+            chi2 += rstarpenalty
+            if ss.verbose then printandlog, 'Mann rstar penalty: ' + strtrim(rstarpenalty,2),ss.logname
+         endif
+         
+         if ss.mannsynmass[i] then begin
+            mstarpenalty = ((ss.star[i].mstar.value - mstar_prior)/umstar)^2
+            if ~finite(mstarpenalty) then begin
+               if ss.debug or ss.verbose then printandlog, 'synthetic K band mstar is bad', ss.logname
+               return, !values.d_infinity
+            endif
+            chi2 += mstarpenalty
+            if ss.verbose then printandlog, 'Mann mstar penalty: ' + strtrim(mstarpenalty,2),ss.logname
+         endif
+      endif
+   endfor
+   
 endif
 
 ;; Apply Chen & Kipping Mass-Radius relation 
@@ -1729,7 +1783,7 @@ if ss.debug or ss.verbose then printandlog, string(pars, determinant, -0.5d0*chi
 
 ;; if this stop is triggered, you've found a bug!!
 if ~finite(chi2) then begin
-   printandlog, "You've found a bug! Usually this is triggered by runaway parameters that are not constrained by the data or priors. Re-running with /DEBUG and /VERBOSE flags may help track it down, and please email jason.eastman@cfa.harvard.edu to fix the underlying problem.", ss.logname
+   printandlog, "At least one model has returned an undefined likelihood. This is a bug. At lYou've found a bug! Usually this is triggered by runaway parameters that are not constrained by the data or priors. Re-running with /DEBUG and /VERBOSE flags may help track it down, and please email jason.eastman@cfa.harvard.edu to fix the underlying problem.", ss.logname
    stop
 endif
 
