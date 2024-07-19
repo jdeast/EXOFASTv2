@@ -70,7 +70,7 @@ for i=0L, ss.nstars-1 do begin
    if stdev(ss.star[i].distance.value) lt 1d-8 then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value
    if stdev(ss.star[i].parallax.value) lt 1d-8 then ss.star[i].parallax.value = 1d3/ss.star[i].distance.value
    
-   ss.star[i].absks.value = ss.star[i].appks.value - 2.5d0*alog10((ss.star[i].distance.value/10d0)^2)                       ;; mag
+   ss.star[i].absks.value = ss.star[i].appks.value - 5d0*alog10(ss.star[i].distance.value/10d0) ;; mag
 
 endfor   
 
