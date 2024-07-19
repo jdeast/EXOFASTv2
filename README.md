@@ -19,14 +19,15 @@ the installation instructions below.
 To install a free version of IDL:
 
    Create an Harris Geospatial account here:
-   https://www.harrisgeospatial.com/Company/Create-Account
+   https://portal.nv5geospatialsoftware.com/auth/sign-up
 
    When logged in, download the latest version of IDL for your
    platform from here:
-   http://www.harrisgeospatial.com/MyAccount/Downloads.aspx
+   https://portal.nv5geospatialsoftware.com/
 
-Note the IDL Astronomy library is required. If you don't already have
-it, install it from here: https://github.com/wlandsman/IDLAstro
+Note the IDL Astronomy library is required for use with a license. If
+you don't already have it, install it from here:
+https://github.com/wlandsman/IDLAstro
 
 You also need the Coyote library. If you don't already have it, install it here:
 http://www.idlcoyote.com/documents/programs.php#COYOTE_LIBRARY_DOWNLOAD
