@@ -44,11 +44,11 @@ rvel = c/doptom.rspec ;; spectrograph resolution in velocity
 fwhm2sigma = 2d0*sqrt(2d0*alog(2d0))
 
 ;relevantVels = where((velsini gt -1.5) and (velsini lt 1.5))  ; we only care about these, to speed things up
-relevantVels = where(abs(velsini) le 2d0)  ; we only care about these, to speed things up
+relevantVels = where(abs(velsini) le 2d0,nvels)  ; we only care about these, to speed things up
 
-if relevantVels[0] eq -1 then begin
+if nvels lt 4 then begin
    if keyword_set(verbose) then begin
-      printandlog, 'No relevant velocities. Check vsini constraint (vsini=' + strtrim(vsini,2) + ' km/s)', logname
+      printandlog, 'Not enough relevant velocities. Check vsini constraint (vsini=' + strtrim(vsini,2) + ' km/s)', logname
       printandlog, 'Note a vsini prior (in m/s) must be supplied', logname
       printandlog, 'Note VEL in fits file is in km/s. See exofastv2.pro DTPATH documentation for how to create this file.', logname
    endif
