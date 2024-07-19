@@ -47,7 +47,7 @@ for i=0, ss.nstars-1 do begin
                                ss.star[i].teff.value,yyrstar=rstar, $
                                sigmab=ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2, $
                                gravitysun=ss.constants.gravitysun)
-         if ~finite(junk) then return, 0
+         if ~finite(junk) then return, 8
          rstars[j] = rstar
       endfor
       junk = min(abs(rstars-ss.star[i].rstar.value),ndx)
@@ -58,7 +58,7 @@ for i=0, ss.nstars-1 do begin
                             ss.star[i].teff.value,yyrstar=rstar, $
                             sigmab=ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2, $
                             gravitysun=ss.constants.gravitysun)
-      if ~finite(junk) then return, 0
+      if ~finite(junk) then return, 8
       ss.star[i].rstar.value = rstar
    endif
    
@@ -503,6 +503,6 @@ endelse
 
 endfor
 
-return, 1
+return, 0
 
 end
