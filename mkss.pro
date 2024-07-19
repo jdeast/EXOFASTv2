@@ -48,6 +48,7 @@ function mkss, priorfile=priorfile, $
                ;; evolutionary model inputs
                yy=yy0, nomist=nomist, parsec=parsec0, $
                torres=torres0, mannrad=mannrad0, mannmass=mannmass0,$
+               mannsynrad=mannsynrad0, mannsynmass=mannsynmass0, $
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
                rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
                ;; BEER model inputs
@@ -88,7 +89,7 @@ function mkss, priorfile=priorfile, $
                silent=silent, $
                chi2func=chi2func, $
                logname=logname, $
-               best=best
+               best=best, badstart=badstart
 
 if n_elements(transitrange) eq 0 then transitrange=dblarr(6)+!values.d_nan
 if n_elements(rvrange) eq 0 then rvrange=dblarr(6) + !values.d_nan
@@ -120,6 +121,7 @@ endif else if n_elements(nomist) eq nstars then begin
    mist = ~nomist
 endif else begin
    printandlog, 'NOMIST must have 0, 1, or NSTARS elements', lognname
+   badstart = 1
    return, -1
 endelse
 
@@ -138,6 +140,7 @@ endif else if n_elements(parsec0) eq nstars then begin
    parsec = parsec0
 endif else begin
    printandlog, 'PARSEC must have 0, 1, or NSTARS elements', lognname
+   return, 1
    return, -1
 endelse
 
@@ -156,6 +159,7 @@ endif else if n_elements(torres0) eq nstars then begin
    torres = torres0
 endif else begin
    printandlog, 'TORRES mist have 0, 1, or NSTARS elements', lognname
+   badstart=1
    return, -1
 endelse
 
@@ -169,6 +173,7 @@ endif else if n_elements(mannrad0) eq nstars then begin
    mannrad = mannrad0
 endif else begin
    printandlog, 'MANNRAD mist have 0, 1, or NSTARS elements', lognname
+   badstart=1
    return, -1
 endelse
 
@@ -182,6 +187,37 @@ endif else if n_elements(mannmass0) eq nstars then begin
    mannmass = mannmass0
 endif else begin
    printandlog, 'MANNMASS must have 0, 1, or NSTARS elements', lognname
+   badstart=1
+   return, -1
+endelse
+
+;; check inputs and set defaults for mannsynrad
+if n_elements(mannsynrad0) eq 0 then begin
+   ;; don't use MANNSYNRAD by default
+   mannsynrad = bytarr(nstars)
+endif else if n_elements(mannsynrad0) eq 1 then begin
+   mannsynrad = bytarr(nstars) + keyword_set(mannsynrad0)
+endif else if n_elements(mannsynrad0) eq nstars then begin
+   ;; if set as an NSTARS array, use array
+   mannsynrad = mannsynrad0
+endif else begin
+   printandlog, 'MANNSYNRAD must have 0, 1, or NSTARS elements', lognname
+   badstart=1
+   return, -1
+endelse
+
+;; check inputs and set defaults for mannsynmass
+if n_elements(mannsynmass0) eq 0 then begin
+   ;; don't use MANNSYNMASS by default
+   mannsynmass = bytarr(nstars)
+endif else if n_elements(mannsynmass0) eq 1 then begin
+   mannsynmass = bytarr(nstars) + keyword_set(mannsynmass0)
+endif else if n_elements(mannsynmass0) eq nstars then begin
+   ;; if set as an NSTARS array, use array
+   mannsynmass = mannsynmass0
+endif else begin
+   printandlog, 'MANNSYNMASS must have 0, 1, or NSTARS elements', lognname
+   badstart=1
    return, -1
 endelse
 
@@ -200,6 +236,7 @@ endif else if n_elements(yy0) eq nstars then begin
    yy = yy0
 endif else begin
    printandlog, 'YY mist have 0, 1, or NSTARS elements', lognname
+   badstart=1
    return, -1
 endelse
 
@@ -218,66 +255,79 @@ else begin
       printandlog, 'You have specified a delay!! This is only designed to test threading and will needlessly slow down the fit. Are you sure?', logname
 endelse
 
-if max(mist + yy + parsec + torres + (mannrad or mannmass)) gt 1 then begin
-   printandlog, 'You are **STRONGLY** advised to disable all but one evolutionary model (they are not independent), but type ".con" to proceed', logname
-   return, -1
+if max(mist + yy + parsec + torres + (mannrad or mannmass) + (mannsynrad or mannsynmass)) gt 1 then begin
+   printandlog, 'You are **STRONGLY** advised to disable all but one evolutionary model per star (they are not independent!)', logname
 endif
 
 if n_elements(nplanets) eq 0 then nplanets = 1
 if n_elements(circular) ne nplanets and n_elements(circular) gt 1 then begin
    printandlog, "CIRCULAR must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fittran) ne nplanets and n_elements(fittran) gt 1 then begin
    printandlog, "FITTRAN must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1  
    return, -1
 endif
 if n_elements(fitrv) ne nplanets and n_elements(fitrv) gt 1 then begin
    printandlog, "FITRV must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(chen) ne nplanets and n_elements(chen) gt 1 then begin
    printandlog, "CHEN must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(i180) ne nplanets and n_elements(i180) gt 1 then begin
    printandlog, "I180 must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(rossiter) ne nplanets and n_elements(rossiter) gt 1 then begin
    printandlog, "ROSSITER must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fitdt) ne nplanets and n_elements(fitdt) gt 1 then begin
    printandlog, "FITDT must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fitlogmp) ne nplanets and n_elements(fitlogmp) gt 1 then begin
    printandlog, "FITLOGMP must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(novcve) ne nplanets and n_elements(novcve) gt 1 then begin
    printandlog, "NOVCVE must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(nochord) ne nplanets and n_elements(nochord) gt 1 then begin
    printandlog, "NOCHORD must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fitsign) ne nplanets and n_elements(fitsign) gt 1 then begin
    printandlog, "FITSIGN must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fitbeam) ne nplanets and n_elements(fitbeam) gt 1 then begin
    printandlog, "FITBEAM must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(derivebeam) ne nplanets and n_elements(derivebeam) gt 1 then begin
    printandlog, "DERIVEBEAM must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 if n_elements(fittt) ne nplanets and n_elements(fittt) gt 1 then begin
    printandlog, "FITTT must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 
@@ -285,6 +335,7 @@ if n_elements(starndx) eq 0 then starndx = lonarr(nplanets>1)
 
 if n_elements(starndx) ne nplanets and nplanets gt 0 then begin
    printandlog, "STARNDX must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
    return, -1
 endif
 
@@ -306,6 +357,7 @@ if tranpath ne '' then begin
    tranfiles=file_search(tranpath,count=ntran)
    if ntran eq 0 then begin
       printandlog, "No transit files files found matching " + strtrim(tranpath,2) + "; please check TRANPATH", logname
+      badstart=2
       return, -1
    endif
 endif else begin
@@ -317,6 +369,7 @@ if n_elements(noclaret) eq 1 then begin
    noclaret = bytarr(ntran>1) + keyword_set(noclaret)
 endif else if n_elements(noclaret) ne ntran and n_elements(noclaret) ne 0 and ntran gt 0 then begin
    printandlog, 'NOCLARET has ' + strtrim(n_elements(noclaret),2) + ' elements; must be an NTRANSITS (' + strtrim(ntran,2) + ') element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(noclaret) eq 0 then begin
@@ -328,10 +381,12 @@ if specphotpath ne '' then begin
    specfiles = file_search(specphotpath,count=nspecfiles)
    if nspecfiles eq 0 then begin          
       printandlog, "No spectrophotometry files files found matching " + strtrim(specphotpath,2) + "; please check SPECPHOTPATH", logname
+      badstart=3
       return, -1
    endif
    if not file_test(sedfile) then begin
       printandlog, 'Spectrophotometry is only supported with the NextGen SED model. Use SEDFILE to specify your SED file or remove SPECPHOTPATH'
+      badstart=1
       return, -1
    endif
 endif else nspecfiles = 0
@@ -343,6 +398,7 @@ if tranpath ne '' or astrompath ne '' then begin
       astromfiles=file_search(astrompath,count=nastrom)
       if nastrom eq 0 then begin
          printandlog, "No astrometry files files found matching " + strtrim(astrompath,2) + "; please check ASTROMPATH", logname
+         badstart=4
          return, -1
       endif
    endif else begin
@@ -385,6 +441,7 @@ if tranpath ne '' or astrompath ne '' then begin
          printandlog, 'When CLARET tables are used for a transit, you must select from an allowed band',logname 
          printandlog, 'Please check the documentation for required filename format and select one of the following:',logname
          printandlog, string(allowedbands),logname
+         badstart=1
          return, -1
       endif
    endfor
@@ -421,11 +478,13 @@ if total(seddeblend) gt 0 then begin
       printandlog, 'SEDDEBLEND cannot be used with only one star.',logname
       printandlog, 'Either model multiple stars to model dilution according to their SEDs', logname
       printandlog, 'or use FITDILUTE to FIT dilution independently for each lightcurve.', logname
+      badstart=1
       return, -1
    endif else if sz[0] eq 2 and ntran eq sz[1] and nstars eq sz[2] then begin
       ;; good (multiple stars), do nothing
    endif else begin
       printandlog, 'SEDDEBLEND (' + strtrim(sz[2],2) + ' x ' + strtrim(sz[1],2) + ') must be an NTRANxNSTARS (' + strtrim(ntran,2) + ' x ' + strtrim(nstars,2) + ') array', logname
+      badstart=1
       return, -1
    endelse
 endif
@@ -444,6 +503,7 @@ endif else if n_elements(fitdilute) eq ntran then begin
 endif else begin
    ;; this is an error
    printandlog, 'FITDILUTE (' + strtrim(n_elements(fitdilute),2) + ') must be an NTRAN (' + strtrim(ntran,2) + ') array', logname
+   badstart=1
    return, -1
 endelse
 
@@ -470,6 +530,7 @@ endif else begin
          endelse
       endif else if n_elements(longcadence) ne ntran then begin
          printandlog, 'LONGCADENCE must be byte or an NTRANSITS (' + strtrim(ntran,2) + ') byte array', logname
+         badstart=1
          return, -1
       endif else begin
          exptime = dblarr(ntran) + 29.425d0
@@ -479,6 +540,7 @@ endif else begin
       endelse
    endif else begin
       printandlog, 'NINTERP and EXPTIME must be unspecified or an NTRANSITS (' + strtrim(ntran,2) + ') array', logname
+      badstart=1
       return, -1
    endelse
 endelse
@@ -486,6 +548,7 @@ endelse
 bad = where(ninterp le 0 or exptime le 0, nbad)
 if nbad ne 0 then begin
    printandlog, 'NINTERP and EXPTIME must be greater than zero',logname
+   badstart=1
    return, -1
 endif
 
@@ -495,6 +558,7 @@ if nplanets ge 1 and ntran ge 1 then begin
    else if n_elements(ttvs) eq 1 then ttvs = bytarr(ntran,nplanets)+ttvs[0] $
    else if n_elements(ttvs) ne ntran*nplanets then begin
       printandlog, 'TTVs must be an NTRANSITSxNPLANETS (' + string(ntran,nplanets,format='(i,"x",i)') + ') array', logname
+      badstart=1
       return, -1
    endif
    if nplanets gt 1 then begin
@@ -508,6 +572,7 @@ if nplanets ge 1 and ntran ge 1 then begin
    else if n_elements(tivs) eq 1 then tivs = bytarr(ntran,nplanets)+tivs[0] $
    else if n_elements(tivs) ne ntran*nplanets then begin
       printandlog, 'TIVs must be an NTRANSITSxNPLANETS (' + string(ntran,nplanets,format='(i,"x",i)') + ') array', logname
+      badstart=1
       return, -1
    endif
    if nplanets gt 1 then begin
@@ -521,6 +586,7 @@ if nplanets ge 1 and ntran ge 1 then begin
    else if n_elements(tdeltavs) eq 1 then tdeltavs = bytarr(ntran,nplanets)+tdeltavs[0] $
    else if n_elements(tdeltavs) ne ntran*nplanets then begin
       printandlog, 'Tdeltavs must be an NTRANSITSxNPLANETS (' + string(ntran,nplanets,format='(i,"x",i)') + ') array', logname
+      badstart=1
       return, -1
    endif
    if nplanets gt 1 then begin
@@ -538,6 +604,7 @@ if n_elements(rejectflatmodel) eq 1 then begin
    rejectflatmodel = bytarr(ntran>1) + keyword_set(rejectflatmodel)
 endif else if n_elements(rejectflatmodel) ne ntran and n_elements(rejectflatmodel) ne 0 and ntran gt 0 then begin
    printandlog, 'REJECTFLATMODEL must be an NTRANSITS element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(rejectflatmodel) eq 0 then begin
@@ -548,6 +615,7 @@ if n_elements(noprimary) eq 1 then begin
    noprimary = bytarr(nplanets>1)+keyword_set(noprimary)
 endif else if n_elements(noprimary) ne nplanets and n_elements(noprimary) ne 0 and ntran gt 0 then begin
    printandlog, 'NOPRIMARY must be an NPLANETS element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(noprimary) eq 0 then begin
@@ -558,6 +626,7 @@ if n_elements(requiresecondary) eq 1 then begin
    requiresecondary = bytarr(nplanets>1)+keyword_set(requiresecondary)
 endif else if n_elements(requiresecondary) ne nplanets and n_elements(requiresecondary) ne 0 and ntran gt 0 then begin
    printandlog, 'REQUIRESECONDARY must be an NPLANETS element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(requiresecondary) eq 0 then begin
@@ -568,6 +637,7 @@ if n_elements(fitspline) eq 1 then  begin
    fitspline = bytarr(ntran>1) + keyword_set(fitspline)
 endif else if n_elements(fitspline) ne ntran and n_elements(fitspline) ne 0 and ntran gt 0 then begin
    printandlog, 'FITSPLINE has ' + strtrim(n_elements(fitspline),2) + ' elements; must be an NTRANSITS (' + strtrim(ntran,2) + ') element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(fitspline) eq 0 then fitspline = bytarr(ntran>1) 
@@ -578,6 +648,7 @@ endif else if n_elements(splinespace) eq 1 then begin
    splinespace = dblarr(ntran>1) + splinespace
 endif else if n_elements(splinespace) ne ntran then begin
    printandlog, 'SPLINESPACE must be an NTRANSITS element array', logname
+   badstart=1
    return, -1
 endif ;; else: specified correctly by user, do nothing
 
@@ -585,6 +656,7 @@ if n_elements(fitramp) eq 1 then  begin
    fitramp = bytarr(ntran>1) + keyword_set(fitramp)
 endif else if n_elements(fitramp) ne ntran and n_elements(fitramp) ne 0 and ntran gt 0 then begin
    printandlog, 'FITRAMP must be an NTRANSITS element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(fitramp) eq 0 then begin
@@ -594,6 +666,7 @@ endif
 
 if n_elements(fitwavelet) ne ntran and n_elements(fitwavelet) ne 0 and ntran gt 0 then begin
    printandlog, 'FITWAVELET must be an NTRANSITS element array', logname
+   badstart=1
    return, -1
 end
 if n_elements(fitwavelet) eq 0 then begin
@@ -613,6 +686,7 @@ endif else begin
    ;; was it specifed and not found?
    if ntel eq 0 then begin
       printandlog, "RV path (" + rvpath + ") not found! Make sure the file exists or remove the argument to proceed without it." , logname
+      badstart=5
       return, -1
    endif
 endelse
@@ -666,17 +740,20 @@ if n_elements(i180) ne nplanets or nplanets eq 0 then i180 = bytarr(nplanets>1)
 
 if n_elements(fittran) ne nplanets and nplanets ne 0 then begin
    printandlog, "FITTRAN must have NPLANETS elements", logname
+   badstart=1
    return, -1
 endif
 
 if n_elements(fitrv) ne nplanets and nplanets ne 0 then begin
    printandlog, "FITRV must have NPLANETS elements", logname
+   badstart=1
    return, -1
 endif
 
 if nplanets ne 0 then begin
    if (where((~fitrv) and (~fittran)))[0] ne -1 and astrompath eq '' then begin
-      printandlog, 'Either a transit or RV must be fit for each planet', logname
+      printandlog, 'A transit, RV, or astrometry must be fit for each planet', logname
+      badstart=1
       return, -1
    end
 endif
@@ -692,6 +769,7 @@ endif
 if rvpath eq '' and nrvfit ne 0 then begin
    printandlog, 'ERROR: a RVPATH was not specified, but RVs were requested to be fit (FITRV != 0).'
    printandlog, 'Remove FITRV or specify a RVPATH'
+   badstart=1
    return, -1
 endif
 
@@ -706,6 +784,7 @@ endif
 if tranpath eq '' and ntranfit ne 0 then begin
    printandlog, 'ERROR: a TRANPATH was not specified, but transits were requested to be fit (FITTRAN != 0).'
    printandlog, 'Remove FITTRAN or specify a TRANPATH'
+   badstart=1
    return, -1
 endif
 
@@ -2345,6 +2424,8 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'torres', torres,$
                    'mannrad', mannrad,$
                    'mannmass', mannmass,$
+                   'mannsynrad', mannsynrad,$
+                   'mannsynmass', mannsynmass,$
                    'fbolsedfloor', fbolsedfloor,$
                    'teffsedfloor', teffsedfloor,$
                    'fehsedfloor', fehsedfloor,$
@@ -2442,7 +2523,8 @@ if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begi
                                  replicate(0d0,nstars), replicate(10d0,nstars), replicate(1d0,nstars), $
                                  replicate(1d0,nstars), sedfile, /redo, specphotpath=specphotpath,$
                                  blend0=blend,rstar=replicate(1d0,nstars),$
-                                 sperrscale=ss.specphot.sperrscale.value[0],spzeropoint=ss.specphot.spzeropoint.value[0])
+                                 sperrscale=ss.specphot.sperrscale.value[0],spzeropoint=ss.specphot.spzeropoint.value[0],$
+                                computesynk=(ss.mannsynmass or ss.mannsynrad))
       ss.sedfile = sedfile
       readcol, sedfile, junk, format='a', comment='#', /silent
       ndata += n_elements(junk) + 2 ;; two more because of links between rstar and rstarsed, teff and teffsed
@@ -2491,12 +2573,15 @@ if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begi
 endif else begin
    if mistsedfile ne '' then begin
       printandlog, 'Could not find ' + mistsedfile, logname
+      badstart=6
       return, -1
    endif else if sedfile ne '' then begin
       printandlog, 'Could not find ' + sedfile, logname
+      badstart=6
       return, -1
    endif else if fluxfile ne '' then begin
       printandlog, 'Could not find ' + fluxfile, logname
+      badstart=6
       return, -1
    endif
 endelse
@@ -2518,7 +2603,9 @@ for i=0L, nstars-1 do begin
       ss.star[i].eep.derive=0      
    endelse
 
-   if ss.mannrad[i] or ss.mannmass[i] then begin
+   ;; if we're using the Mann relation, we need to fit the
+   ;; distance and apparent K band magnitude
+   if ss.mannrad[i] or ss.mannmass[i] or ss.mannsynrad[i] or ss.mannsynmass[i] then begin
       ss.star[i].distance.fit = 1
       ss.star[i].distance.derive = 1
       ss.star[i].parallax.derive = 1
@@ -2707,6 +2794,9 @@ for i=0, nplanets-1 do begin
       ss.planet[i].mpsun.fit = 0
    endif
 
+   ;; if a secondary is not required, then te may be undefined
+   if ~ss.requiresecondary[i] then ss.planet[i].te.derive = 0B
+   
 endfor
 
 for i=0, nband-1 do begin
@@ -3015,6 +3105,7 @@ if ~keyword_set(silent) then printandlog, 'Those with "no prior constraint" only
 if ~keyword_set(silent) then printandlog, '', logname
 if ~file_test(priorfile) then begin
    printandlog, "A priorfile must be specified. " + priorfile + " not found.", logname
+   badstart=7
    return, -1
 endif
 
@@ -3374,9 +3465,10 @@ if arg_present(best) then pars2str, best, ss, /best
 if n_elements(ss.star[0].mstar.value) eq 1 then begin
 
    ;; derive all step parameters
-   if not pars2step(ss) then begin
-;;      printandlog, 'ERROR: The isochrones are not applicable here; refine your priors.', logname
-      return, 0
+   badstart = pars2step(ss)
+   if badstart then begin
+      printandlog, 'ERROR: The isochrones are not applicable here; refine your priors.', logname
+      return, badstart
    endif
 
    ;; use this to require planets to stay in the same order as they start
@@ -3387,9 +3479,10 @@ if n_elements(ss.star[0].mstar.value) eq 1 then begin
    endif
 
    ;; return an error if the starting stellar system is not allowed
-   if step2pars(ss,/verbose,/changedefaults) eq -1 then begin
+   badstart = step2pars(ss,/verbose,/changedefaults)
+   if badstart then begin
       printandlog, 'ERROR: starting values for stellar system not allowed; refine priors', logname
-      return, -1
+      return, badstart
    endif
 
    ;; calculate the right period stepping scale for AMOEBA based on the
