@@ -209,7 +209,7 @@ for i=0, 1 do begin
       neep = n_elements(ages)
       if eep gt neep then begin
          if keyword_set(verbose) then printandlog, 'EEP (' + strtrim(eep,2) + ') is out of range [1,' + strtrim(neep,2) + ']', logname
-         if keyword_set(verbose) then printandlog, '   NOTE: The EEP may be only be invalid for the other stellar parameters. You may wish to tweak mstar, rstar, or Teff instead', logname
+         if keyword_set(verbose) then printandlog, 'NOTE: The EEP may only be invalid for the other stellar parameters. You may wish to tweak mstar, rstar, or Teff instead', logname
          return, !values.d_infinity
       endif
 
