@@ -83,10 +83,12 @@ end
 ;-
 
 pro mkticsed, ticid, priorfile=priorfile, sedfile=sedfile, gaiaspfile=gaiaspfile, france=france, ra=ra, dec=dec, $
-              apass=apass, galax=galex, ucac=ucac, merm=merm, stromgren=stromgren, kepler=kepler, tycho=tycho
+              apass=apass, galax=galex, ucac=ucac, merm=merm, stromgren=stromgren, kepler=kepler, tycho=tycho,dist=dist, logname=logname, outpath=outpath
 
-if !version.os_family eq 'Windows' then $
-   message,'This program relies on queryvizier, which is not supported in Windows'
+if n_elements(outpath) eq 0 then outpath=''
+  
+;if !version.os_family eq 'Windows' then $
+;   message,'This program relies on queryvizier, which is not supported in Windows'
 
 !except=0
 
@@ -98,11 +100,26 @@ if lmgr(/vm) or lmgr(/runtime) then begin
    for i=0L, numargs-1 do begin
       if strpos(par[i],'=') ne -1 then begin
          entries = strsplit(par[i],'=',/extract)
+
+         ;; replace environment variables with their values
+         entries[1] = exofast_expand_path(entries[1])
+         
          if strupcase(entries[0]) eq 'PRIORFILE' then priorfile = strtrim(entries[1],2)
          if strupcase(entries[0]) eq 'SEDFILE' then sedfile = strtrim(entries[1],2)
+         if strupcase(entries[0]) eq 'GAIASPFILE' then gaiaspfile = strtrim(entries[1],2)
          if strupcase(entries[0]) eq 'FRANCE' then france = long(entries[1])
          if strupcase(entries[0]) eq 'RA' then ra = double(entries[1])
          if strupcase(entries[0]) eq 'DEC' then dec = double(entries[1])
+         if strupcase(entries[0]) eq 'LOGNAME' then logname = strtrim(entries[1],2)
+         if strupcase(entries[0]) eq 'OUTPATH' then outpath = strtrim(entries[1],2)
+         if strupcase(entries[0]) eq 'APASS' then apass = long(entries[1])
+         if strupcase(entries[0]) eq 'GALEX' then galex = long(entries[1])
+         if strupcase(entries[0]) eq 'UCAC' then ucac = long(entries[1])
+         if strupcase(entries[0]) eq 'MERM' then merm = long(entries[1])
+         if strupcase(entries[0]) eq 'STROMGREN' then stromgren = long(entries[1])
+         if strupcase(entries[0]) eq 'KEPLER' then kepler = long(entries[1])
+         if strupcase(entries[0]) eq 'TYCHO' then tycho = long(entries[1])
+         if strupcase(entries[0]) eq 'DIST' then dist = double(entries[1])
       endif
    endfor
 endif
@@ -110,27 +127,27 @@ endif
 if keyword_set(france) then cfa = 0B $
 else cfa = 1B
 
-;; match RA/Dec to TICv8 (closest)
+;; match RA/Dec to TICv8.2 (closest)
 if n_elements(ra) ne 0 and n_elements(dec) ne 0 then begin
-   print, 'WARNING: querying by RA/Dec is less robust than querying by TIC ID and may lead to misidentification'   
+   printandlog, 'WARNING: querying by RA/Dec is less robust than querying by TIC ID and may lead to misidentification',logname
 ;   qtic = exofast_queryvizier('IV/38/tic',[ra,dec],2d0, /silent, /all, cfa=cfa)
    qtic = exofast_queryvizier('IV/39/tic82',[ra,dec],2d0, /silent, /all, cfa=cfa)
    if (size(qtic))[2] ne 8 then begin
-      print, 'No match to ' + string(ra,dec,format='(f0.8,",",f0.8)')
+      printandlog, 'No match to ' + string(ra,dec,format='(f0.8,",",f0.8)'), logname
       return
    endif
    junk = min(qtic._r,ndx)
    ticid = qtic[ndx].tic
-   print, 'Matching TIC ID is ' + strtrim(ticid,2)
+   printandlog, 'Matching TIC ID is ' + strtrim(ticid,2), logname
 endif
 
 if n_elements(ticid) eq 0 then message, 'TICID is required'
 ticid = strtrim(ticid,2) ;; allow long/int TIC IDs
-if n_elements(priorfile) eq 0 then priorfile = ticid + '.priors'
-if n_elements(sedfile) eq 0 then sedfile = ticid + '.sed'
-if n_elements(gaiaspfile) eq 0 then gaiaspfile = ticid + '.Gaia.sed'
-
-dist = 120d0
+if n_elements(priorfile) eq 0 then priorfile = outpath + path_sep() + ticid + '.priors'
+if n_elements(sedfile) eq 0 then sedfile = outpath + path_sep() + ticid + '.sed'
+if n_elements(gaiaspfile) eq 0 then gaiaspfile = outpath + path_sep() + ticid + '.Gaia.sed'
+if n_elements(dist) eq 0 then dist = 120d0
+;dist = 120d0
 galdist=dist
 
 ;; TIC ID is acceptable as TIC#### or just ####
@@ -141,7 +158,7 @@ if strtrim(long(ticid),2) eq ticid then begin
    qtic = Exofast_Queryvizier('IV/39/tic82','TIC ' + strtrim(ticid,2),/allcolumns,cfa=cfa)
 endif else begin
    ;; query by supplied name (less robust)
-   print, 'WARNING: querying by name is less robust than querying by TIC ID and may lead to misidentification'
+   printandlog, 'WARNING: querying by name is less robust than querying by TIC ID and may lead to misidentification', logname
 ;   qtic = Exofast_Queryvizier('IV/38/tic',ticid,2d0,/allcolumns,cfa=cfa)
    qtic = Exofast_Queryvizier('IV/39/tic82',ticid,2d0,/allcolumns,cfa=cfa)
    qgaia = Exofast_Queryvizier('I/345/gaia2',ticid,2d0,/allcolumns,cfa=cfa)   
@@ -161,17 +178,17 @@ endif else begin
    qtic = qtic[match]
 
    ticid = strtrim(qtic.tic,2)
-   print, 'Matching TIC ID is ' + strtrim(ticid,2)
+   printandlog, 'Matching TIC ID is ' + strtrim(ticid,2), logname
 endelse
 
 if (size(qtic))[2] ne 8 then begin
-   print, 'No match to ' + strtrim(ticid,2)
+   printandlog, 'No match to ' + strtrim(ticid,2), logname
    return
 endif
 
 match = (where(qtic.tic eq ticid))[0]
 if match eq -1 then begin
-   print, 'No match to ' + strtrim(ticid,2)
+   printandlog, 'No match to ' + strtrim(ticid,2), logname
    return
 endif
 
@@ -393,7 +410,7 @@ if (size(qwise))[2] eq 8 then begin
       if qwise.w3mag gt -9 and finite(qwise.e_w3mag) and (qwise.e_w3mag lt 1d0) then printf, lun,'WISE3',qwise.w3mag,max([0.03d,qwise.e_w3mag]),qwise.e_w3mag, format=fmt
       if qwise.w4mag gt -9 and finite(qwise.e_w4mag) and (qwise.e_w4mag lt 1d0) then printf, lun,'WISE4',qwise.w4mag,max([0.10d,qwise.e_w4mag]),qwise.e_w4mag, format=fmt
    endif else begin
-      print, 'No match in WISE by ID in TICv8.2'
+      printandlog, 'No match in WISE by ID in TICv8.2', logname
       mindmag = min(abs(q2mass.Kmag-qwise.w1mag),match)
       sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qwise.raj2000*!dpi/180d0, qwise.dej2000*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
       if mindmag lt 0.5 and sep[match] lt 30d0 then begin
@@ -492,7 +509,7 @@ if long(tag_exist(qgalex,'fuv',/quiet)) ne 0L then begin
    printf, lun, '# Atmospheric models are generally untrustworthy here, and including UV photometry may bias the fit'
    printf, lun, '# Matching is done by nearest neighbor with ~10% failure rate'
    if n_elements(qgalex) gt 1 then begin
-      print,'Warning: More than 1 GALEX source found; using nearest one only.'
+      printandlog,'Warning: More than 1 GALEX source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 GALEX source found; using nearest one only.'
       junk = min(qgalex._r,m)
       qgalex=qgalex[m]
@@ -516,7 +533,7 @@ if long(tag_exist(qtyc2,'BTMAG',/quiet)) ne 0L then begin
    printf, lun, '# http://adsabs.harvard.edu/abs/2000A%26A...355L..27H'
    printf, lun, '# Matching is done by nearest neighbor with ~10% failure rate'
    if n_elements(qtyc2) gt 1 then begin
-      print,'Warning: More than 1 Tycho-2 source found; using nearest one only.'
+      printandlog,'Warning: More than 1 Tycho-2 source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 Tycho-2 source found; using nearest one only.'
       junk = min(qtyc2._r,m)
       qtyc2=qtyc2[m]
@@ -533,7 +550,7 @@ if long(tag_exist(qucac4,'bmag',/quiet)) ne 0L then begin
    printf, lun,'# http://adsabs.harvard.edu/abs/2012yCat.1322....0Z'
    printf, lun,'# Matching is done by nearest neighbor with ~10% failure rate'
    if n_elements(qucac4) gt 1 then begin
-      print,'Warning: More than 1 UCAC-4 source found; using nearest one only.'
+      printandlog,'Warning: More than 1 UCAC-4 source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 UCAC-4 source found; using nearest one only.'
       junk = min(qucac4._r,m)
       qucac4=qucac4[m]
@@ -563,7 +580,7 @@ endif; else qucac4={Jmag:-99.,Hmag:-99.,Kmag:-99.}
 qpaunzen15=Exofast_Queryvizier('J/A+A/580/A23/catalog',star,dist/60.,/silent,/all,cfa=cfa)
 if long(tag_exist(qpaunzen15,'vmag',/quiet)) ne 0L then begin
    if n_elements(qpaunzen15) gt 1 then begin
-      print,'Warning: More than 1 Paunzen source found; using nearest one only.'
+      printandlog,'Warning: More than 1 Paunzen source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 Paunzen source found; using nearest one only.'
       junk = min(qpaunzen15._r,m)
       qpaunzen15=qpaunzen15[m]
@@ -587,7 +604,7 @@ endif else qpaunzen15={vmag:-99.}
 qmermilliod91=Exofast_Queryvizier('II/168/ubvmeans',star,dist/60.,/silent,/all,cfa=cfa) 
 if long(tag_exist(qmermilliod91,'vmag',/quiet)) ne 0L then begin
    if n_elements(qmermilliod91) gt 1 then begin
-      print,'Warning: More than 1 Mermilliod source found; using nearest one only.'
+      printandlog,'Warning: More than 1 Mermilliod source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 Mermilliod source found; using nearest one only.'
       junk = min(qmermilliod91._r,m)
       qmermilliod91=qmermilliod91[m]
@@ -621,7 +638,7 @@ if long(tag_exist(qkis,'KIS',/quiet)) ne 0L then begin
    printf, lun, '# http://adsabs.harvard.edu/abs/2012AJ....144...24G'
    printf, lun, '# Matching is done by nearest neighbor with ~10% failure rate'
    if n_elements(qkis) gt 1 then begin
-      print,'Warning: More than 1 KIS source found; using nearest one only.'
+      printandlog,'Warning: More than 1 KIS source found; using nearest one only.',logname
       printf, lun,'# Warning: More than 1 KIS source found; using nearest one only.'
 
       sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qkis.raj2000*!dpi/180d0, qkis.dej2000*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
@@ -643,6 +660,6 @@ endif else qkis={umag:-99.,gmag:-99.,rmag:-99.,imag:-99.}
 free_lun, priorlun
 free_lun, lun
 
-print, 'Successfully retrieved SED and prior information. See ' + priorfile + ' and ' + sedfile
+printandlog, 'Successfully retrieved SED and prior information. See ' + priorfile + ' and ' + sedfile,logname
 
 end
