@@ -10,6 +10,7 @@ pro readargs, argfile, priorfile=priorfile, $
               fehsedfloor=fehsedfloor, oned=oned,$
               yy=yy, nomist=nomist, parsec=parsec, $
               torres=torres, mannrad=mannrad, mannmass=mannmass, $
+              mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
               fitthermal=fitthermal, fitellip=fitellip, $
@@ -195,6 +196,10 @@ while not eof(lun) do begin
             mannrad = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'MANNMASS' then begin
             mannmass = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MANNSYNRAD' then begin
+            mannsynrad = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MANNSYNMASS' then begin
+            mannsynmass = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NOCLARET' then begin
             noclaret = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'TIDES' then begin
