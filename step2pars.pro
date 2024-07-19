@@ -53,7 +53,7 @@ for i=0L, ss.nstars-1 do begin
    ;;if ss.star[i].parallax.fit then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value                                ;; pc
    ss.star[i].fbol.value = (ss.star[i].lstar.value*ss.constants.lsun)/(4d0*!dpi*(ss.star[i].distance.value*ss.constants.pc)^2) ;; cgs
    ss.star[i].rhostar.value = ss.star[i].mstar.value/(ss.star[i].rstar.value^3)*ss.constants.rhosun                            ;; rho_sun
-   ss.star[i].absks.value = ss.star[i].appks.value - 2.5d0*alog10((ss.star[i].distance.value/10d0)^2)                       ;; mag
+   ss.star[i].absks.value = ss.star[i].appks.value - 5d0*alog10(ss.star[i].distance.value/10d0) ;; mag
 endfor   
 
 for j=0, ss.ntel-1 do begin
@@ -78,7 +78,7 @@ for i=0, ss.nplanets-1 do begin
    ;; allow neg planet mass to avoid boundary bias, but can't have neg total mass
    if ss.star[ss.planet[i].starndx].mstar.value + ss.planet[i].mpsun.value le 0d0 then begin
       if keyword_set(verbose) then printandlog, 'Net mass (Mstar + Mp) must be positive; rejecting step', logname
-      return, -1
+      return, 9
    endif
 
    ;; derive period
@@ -138,7 +138,7 @@ endelse
 
       if ~finite(ss.planet[i].e.value) or ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
          if keyword_set(verbose) then printandlog, 'e is not in range', logname
-         return, -1   
+         return, 10 
       endif
    endif else if ss.planet[i].ecosw.fit and ss.planet[i].esinw.fit then begin
       ;; ecosw, esinw parameterization
@@ -148,7 +148,7 @@ endelse
       ;; fit e, omega direct
       if ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
          if keyword_set(verbose) then printandlog, 'Eccentricity not allowed'
-         return, -1
+         return, 10
       endif
       ;; scale omega from -pi to pi
       ss.planet[i].omega.value = (ss.planet[i].omega.value mod (2d0*!dpi)) 
@@ -179,7 +179,7 @@ endelse
    ;; abs(p) because p is allowed to be negative to eliminate bias
    if not (ss.planet[i].e.value lt (1d0-1d0/ss.planet[i].ar.value-abs(ss.planet[i].p.value)/ss.planet[i].ar.value)) then begin
       if keyword_set(verbose) then begin
-         printandlog, 'Planet ' + strtrim(i,2) + ' will collide with the star!'+$
+         printandlog, 'Planet ' + strtrim(i,2) + ' will collide with the star! '+$
                       'e= ' + strtrim(ss.planet[i].e.value,2) + $
                       '; a/Rstar=' + strtrim(ss.planet[i].ar.value,2) + $
                       '; Rp/Rstar=' + strtrim(ss.planet[i].p.value,2) + $
@@ -187,7 +187,7 @@ endelse
          printandlog, "a/Rstar is derived using Kepler's law; adjust starting values " + $
                       'for mstar, mp, or period to change it', logname
       endif
-      return, -1
+      return, 11
    endif
 
    ;; error checking -- this should never happen
@@ -232,17 +232,17 @@ endif
    ;; TC2TT can fail at weird inclinations; do this rejection here (instead of exofast_chi2v2.pro) 
    ;; if fitting TT, a primary transit is required (TT->TC conversion may fail if there is no transit). 
    ;; Otherwise, we need a primary or secondary transit (or the MCMC will be hopelessly lost)
-   if (ss.fittran[i] and $
-      ((abs(ss.planet[i].b.value) gt (1d0 + ss.planet[i].p.value) and ~ss.noprimary[i]) or (abs(ss.planet[i].bs.value) gt (1d0 + ss.planet[i].p.value) and ss.requiresecondary[i]) )) or $
-      ss.planet[i].tt.fit then begin
+   if ((ss.fittran[i] or ss.planet[i].tt.fit) and $ ;; it transits
+       ((abs(ss.planet[i].b.value) gt (1d0 + ss.planet[i].p.value) and ~ss.noprimary[i]) or $ ;; primary fit but no primary transit
+        (abs(ss.planet[i].bs.value) gt (1d0 + ss.planet[i].p.value) and ss.requiresecondary[i]) )) then begin ;; secondary fit but no secondary eclipse
       if keyword_set(verbose) then printandlog, 'planet ' + strtrim(i,2) + ' does not transit; rejecting step', logname
-      return, -1
+      return, 12
    endif else if ss.planet[i].cosi.value lt 0 and ~ss.planet[i].i180 then begin
       if keyword_set(verbose) then printandlog, 'cosi for planet ' + strtrim(i,2) + ' out of bounds; rejecting step', logname
-      return, -1
+      return, 13
    endif else if abs(ss.planet[i].cosi.value) gt 1d0 then begin
       if keyword_set(verbose) then printandlog, 'cosi for planet ' + strtrim(i,2) + ' out of bounds; rejecting step', logname
-      return, -1
+      return, 13
    endif
 
    ;; derive inclination
@@ -317,5 +317,5 @@ endfor
 ;   ss.band[i].phottobary.value = 1d0/(massfraction-fluxfraction)
 ;endfor
 
-return, 1
+return, 0
 end
