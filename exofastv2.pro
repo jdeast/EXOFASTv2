@@ -423,6 +423,14 @@
 ;               relations are not applicable to high mass (> 0.7 msun)
 ;               stars.
 ;
+;  MANNSYNRAD - Just like MANNRAD, but computes its own synthetic
+;               K-band magnitude from the SED model instead of a
+;               prior.
+;
+;  MANNSYNMASS- Just like MANNMASS, but computes its own synthetic
+;               K-band magnitude from the SED model instead of a
+;               prior.
+;
 ;  TEFFEMFLOOR- When using MIST, PARSEC, or YY, the evolutionary
 ;               model's constraint on the effective temperature is
 ;               typically dominated by systematic uncertainty. This
@@ -1017,9 +1025,26 @@
 ;  BESTONLY - Will stop after generating AMOEBA models. Useful for
 ;             setting up an initial fit.
 ;
-;  BADSTART - A return value that is true if the starting model was
-;             bad. Useful to check for/handle failures during batch
+;  BADSTART - A return error code indicating a failure to start the
+;             fit. Useful to check for/handle failures during batch
 ;             fits.
+;             0  - Success
+;             1  - Input mismatch (eg, MIST has 2 elements for 1 star)
+;             2  - No transit files matching TRANPATH
+;             3  - No spectrophotometry files matching SPECPHOTPATH
+;             4  - No astrometry files matching ASTROMPATH
+;             5  - No RV files matching RVPATH
+;             6  - SEDFILE not found
+;             7  - PRIORFILE not found
+;             8  - Starting evolutionary model bad
+;             9  - Mp+Mstar < 0
+;             10 - e is not in range
+;             11 - planets will collide with each other
+;             12 - transiting planet doesn't transit
+;             13 - cosi out of range
+;             14 - starting model is out of range
+;             15 - Requested memory exceeds 2 GB 
+; 
 ;  
 ; OUTPUTS:
 ;
@@ -1160,6 +1185,7 @@ pro exofastv2, priorfile=priorfile, $
                ;; evolutionary model inputs
                yy=yy, nomist=nomist, parsec=parsec, $
                torres=torres, mannrad=mannrad,mannmass=mannmass, $
+               mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
                rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
                ;; BEER model inputs
@@ -1209,7 +1235,7 @@ pro exofastv2, priorfile=priorfile, $
                mksummarypg=mksummarypg,$
                nocovar=nocovar, $
                plotonly=plotonly, bestonly=bestonly, $
-               badstart=badstart
+               badstart=badstart, skipmemcheck=skipmemcheck
                
 ;; this is the stellar system structure
 COMMON chi2_block, ss
@@ -1236,6 +1262,7 @@ if lmgr(/vm) or lmgr(/runtime) then begin
              fehsedfloor=fehsedfloor, oned=oned,$
              yy=yy, nomist=nomist, parsec=parsec, $
              torres=torres, mannrad=mannrad, mannmass=mannmass, $
+             mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
              teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
              rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
              fitthermal=fitthermal, fitellip=fitellip, $
@@ -1308,13 +1335,10 @@ if double(!version.release) ge 6.4d0 and ~lmgr(/vm) and ~lmgr(/runtime) and ~run
 logname = prefix + 'log'
 file_delete, logname, /allow_nonexistent
 
-
 exofast_path = getenv('EXOFAST_PATH')
-;if (strpos(exofast_path,'//') ne -1) or 
 if (strpos(exofast_path,'EXOFASTv2') eq -1) then begin
    printandlog, "ERROR: EXOFAST_PATH (" + exofast_path + ") not set properly",logname
    printandlog, "Typically, EXOFAST_PATH is something like ${HOME}/idl/EXOFASTv2/", logname
-;   printandlog, "NOTE: '//' is not allowed as it is inconsistenly resolved", logname
    return
 endif
 
@@ -1360,6 +1384,7 @@ ss = mkss(priorfile=priorfile, $
           ;; evolutionary model inputs
           yy=yy, nomist=nomist, parsec=parsec, $
           torres=torres, mannrad=mannrad, mannmass=mannmass,$
+          mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
           teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
           rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
           ;; BEER model inputs
@@ -1397,12 +1422,9 @@ ss = mkss(priorfile=priorfile, $
           debug=debug, verbose=verbose, delay=delay, $
           ;; internal inputs
           chi2func=chi2func, $
-          logname=logname)
+          logname=logname, badstart=badstart)
 
-if (size(ss))[2] ne 8 then begin
-   badstart=1
-   return
-endif else badstart=0
+if badstart ne 0 then return
 
 npars = ss.npars
 nfit = n_elements((*(ss.tofit))[0,*])
@@ -1430,9 +1452,10 @@ endif
 
 memrequired = double(ss.nchains)*double(maxsteps)*npars*8d0/(1024d0^3)
 printandlog, 'Fit will require ' + strtrim(memrequired,2) + ' GB of RAM for the final structure', logname
-if memrequired gt 2d0 then begin
-   printandlog, 'WARNING: this likely exceeds your available RAM and may crash after the end of a very long run. You likely want to reduce MAXSTEPS and increase NTHIN by the same factor. If you would like to proceed anyway, type ".con" to continue', logname
-   if ~lmgr(/vm) then stop
+if memrequired gt 2d0 and ~keyword_set(skipmemcheck) then begin
+   printandlog, 'WARNING: this fit may exceed your available RAM and may crash after the end of a very long run. You likely want to reduce MAXSTEPS and increase NTHIN by the same factor. If you would like to proceed anyway, restart with /SKIPMEMCHECK flag set', logname
+   badstart = 15
+   return
 endif
 printandlog, '', logname
 
@@ -1446,24 +1469,21 @@ pars = str2pars(ss,scale=scale,name=name, angular=angular)
 
 ;; plot the data + starting guess
 modelfile = prefix + 'start'
+;; make the starting model verbose, as some important penalties are invisible otherwise
 ss.verbose=1B
 bestchi2 = call_function(chi2func, pars, psname=modelfile)
 ss.verbose = keyword_set(verbose)
 if ~finite(bestchi2) then begin
    printandlog, 'Starting model is out of bounds; cannot recover. You must change the starting parameter(s) via the prior file.', logname
-   printandlog, 'Re-running starting model with /VERBOSE flag to identify the parameter', logname
-   ss.verbose=1B
-   bestchi2 = call_function(chi2func, pars, psname=modelfile)
-   printandlog, 'Starting model is out of bounds; cannot recover. You must change the starting parameter(s) via the prior file.', logname
-   badstart=1
+   badstart=14
    return
 endif else begin
    printandlog, 'The loglike of the starting model was ' + strtrim(-bestchi2/2d0,2), logname
 endelse
 if keyword_set(plotonly) then return
 
-;; do it again for accurate timing 
-;; after loading all the files into cache, not including plotting
+;; compute the starting model again for accurate timing 
+;; (after loading all the files into memory, no plotting)
 t0 = systime(/seconds)
 bestchi2 = call_function(chi2func, pars)
 modeltime = systime(/seconds)-t0
@@ -1609,7 +1629,8 @@ if nthreads gt 1 then begin
          'fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,'+$
          'fehsedfloor=fehsedfloor, oned=oned,'+$
          'yy=yy, nomist=nomist, parsec=parsec,'+ $
-         'torres=torres, mannrad=mannrad, mannmass=mannmass,'+$         
+         'torres=torres, mannrad=mannrad, mannmass=mannmass,'+$
+         'mannsynrad=mannsynrad, mannsynmass=mannsynmass,'+$
          'teffemfloor=teffemfloor, fehemfloor=fehemfloor,'+$
          'rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,'+$
          'fitthermal=fitthermal, fitellip=fitellip,'+ $
@@ -1639,7 +1660,7 @@ if nthreads gt 1 then begin
          'debug=debug, verbose=verbose,delay=delay,'+$
          '/silent,'+$
          'chi2func=chi2func,'+$
-         'logname=logname)'
+         'logname=logname, badstart=badstart)'
    endfor
 endif
 
@@ -1723,6 +1744,7 @@ mcmcss = mkss(priorfile=priorfile, $
               ;; evolutionary model inputs
               yy=yy, nomist=nomist, parsec=parsec, $
               torres=torres, mannrad=mannrad, mannmass=mannmass,$
+              mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
               ;; BEER model inputs
@@ -1763,7 +1785,7 @@ mcmcss = mkss(priorfile=priorfile, $
               /silent, $
               chi2func=chi2func, $
               logname=logname, $
-              best=best)
+              best=best, badstart=badstart)
 
 if (size(mcmcss))[2] ne 8 then return
 
