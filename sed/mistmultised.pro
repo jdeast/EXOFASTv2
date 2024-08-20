@@ -114,7 +114,7 @@ if n_elements(teffgrid) eq 0 or keyword_set(redo) then begin
       errs = errs[good]
       blend = blend[good,*]
   endif else begin
-      print, 'Bands must have errors less than 1 mag; no good bands'
+      printandlog, 'Bands must have errors less than 1 mag; no good bands',logname
       stop
    endelse
    nbands = n_elements(sedbands)
@@ -134,7 +134,7 @@ if n_elements(teffgrid) eq 0 or keyword_set(redo) then begin
             match = (where(svoname eq sedbands[i]))[0]
             filename = filepath(mistname[match] + '.idl', root_dir=getenv('EXOFAST_PATH'),subdir=['sed','mist'])
             if match[0] eq -1 or not file_test(filename) then begin
-               print, sedbands[i] + ' not supported, remove or comment out from ' + sedfile
+               printandlog, sedbands[i] + ' not supported, remove or comment out from ' + sedfile,logname
                stop
             endif
          endif
