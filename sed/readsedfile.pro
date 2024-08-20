@@ -60,8 +60,13 @@ for i=0L, nlines-1 do begin
    endif
 
    ;; if not recognized, download it
-   if not file_test(idlfile) and keyword_set(download_new) then getfilter, sedbands[i]
-
+   if not file_test(idlfile) and keyword_set(download_new) then begin
+      underscore = strpos(sedbands[i],'_')
+      filterid = strmid(sedbands[i],0,underscore) + '/' + strmid(sedbands[i],underscore+1)
+      getfilter, filterid
+      idlfile = filepath(sedbands[i]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
+   endif
+   
    ;; if still not recognized, skip it
    if not file_test(idlfile) then begin
       printandlog, 'band="' + sedbands[i] + '" in SED file not recognized; skipping', logname
