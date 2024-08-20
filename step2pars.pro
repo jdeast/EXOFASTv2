@@ -135,7 +135,6 @@ endelse
       endif
 
       ss.planet[i].e.value = vcve2e(ss.planet[i].vcve.value,omega=ss.planet[i].omega.value, sign=floor(ss.planet[i].sign.value))
-
       if ~finite(ss.planet[i].e.value) or ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
          if keyword_set(verbose) then printandlog, 'e is not in range', logname
          return, 10 
