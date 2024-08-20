@@ -34,7 +34,7 @@ Unsupported ACS_WFC_F850LP Unsupported Unsupported
 Unsupported ACS_WFC_F892N Unsupported Unsupported
 B Bessell_B B Misc_APASS.B
 I Bessell_I I Generic_Cousins.I
-R Bessell_R R Unsupported
+R Bessell_R R Generic_Cousins.R
 U Bessell_U U Unsupported
 V Bessell_V V Misc_APASS.V
 Unsupported CFHT_g Unsupported Unsupported
@@ -127,10 +127,10 @@ Unsupported SkyMapper_r Unsupported Unsupported
 Unsupported SkyMapper_u Unsupported Unsupported
 Unsupported SkyMapper_v Unsupported Unsupported
 Unsupported SkyMapper_z Unsupported Unsupported
-Unsupported Stromgren_b Stromb Unsupported
-Unsupported Stromgren_u Stromu Unsupported
-Unsupported Stromgren_v Stromv Unsupported
-Unsupported Stromgren_y Stromy Unsupported
+Unsupported Stromgren_b Stromb Generic_Stromgren.b
+Unsupported Stromgren_u Stromu Generic_Stromgren.u
+Unsupported Stromgren_v Stromv Generic_Stromgren.v
+Unsupported Stromgren_y Stromy Generic_Stromgren.y
 Unsupported Swift_B Unsupported Unsupported
 Unsupported Swift_U Unsupported Unsupported
 Unsupported Swift_UVM2 Unsupported Unsupported
@@ -206,16 +206,16 @@ Unsupported WFC3_UVIS_F953N Unsupported Unsupported
 Unsupported WFPC2_F218W Unsupported Unsupported
 Unsupported WFPC2_F255W Unsupported Unsupported
 Unsupported WFPC2_F300W Unsupported Unsupported
-Unsupported WFPC2_F336W Unsupported Unsupported
-Unsupported WFPC2_F439W Unsupported Unsupported
+Unsupported WFPC2_F336W Unsupported HST_WFPC2-WF.F336W
+Unsupported WFPC2_F439W Unsupported HST_WFPC2-WF.F439W
 Unsupported WFPC2_F450W Unsupported Unsupported
-Unsupported WFPC2_F555W Unsupported Unsupported
+Unsupported WFPC2_F555W Unsupported HST_WFPC2-WF.F555W
 Unsupported WFPC2_F606W Unsupported Unsupported
 Unsupported WFPC2_F622W Unsupported Unsupported
-Unsupported WFPC2_F675W Unsupported Unsupported
+Unsupported WFPC2_F675W Unsupported HST_WFPC2-WF.F675W
 Unsupported WFPC2_F791W Unsupported Unsupported
-Unsupported WFPC2_F814W Unsupported Unsupported
-Unsupported WFPC2_F850LP Unsupported Unsupported
+Unsupported WFPC2_F814W Unsupported HST_WFPC2-WF.F814W
+Unsupported WFPC2_F850LP Unsupported HST_WFPC2-WF.F850LPW
 WISE1 WISE_W1 Unsupported WISE_WISE.W1
 WISE2 WISE_W2 Unsupported WISE_WISE.W2
 WISE3 WISE_W3 Unsupported WISE_WISE.W3
@@ -229,4 +229,11 @@ Unsupported Z087 Unsupported  Unsupported
 Unsupported Unsupported Unsupported Gemini_Zorro.EO_562
 Unsupported Unsupported Unsupported Gemini_Zorro.EO_832
 Unsupported Unsupported Unsupported Keck_NIRC2.Brgamma
+Unsupported Unsupported Unsupported Keck_NIRC2.Hcont
+Unsupported Unsupported Unsupported Keck_NIRC2.Kcont
+Unsupported Unsupported Unsupported HST_NICMOS2.F110M
+Unsupported Unsupported Unsupported HST_NICMOS2.F180M
+Unsupported Unsupported Unsupported HST_NICMOS2.F207M
+Unsupported Unsupported Unsupported HST_NICMOS2.F222M
+
 
