@@ -1,6 +1,6 @@
 pro printerr, logname
    printandlog, 'This usually means the transit time ran away and requires some bound', logname
-   printandlog, 'Consider a wide, uniform prior on Tc and/or set REJECTFLATMODEL', logname
+   printandlog, 'Consider a wide, uniform prior on Tc or Period and/or set REJECTFLATMODEL', logname
    printandlog, 'Returning without recentering the distribution', logname
    printandlog, '***THIS RESULT SHOULD ONLY BE USED TO DEBUG THE PROBLEM!***', logname
 end
