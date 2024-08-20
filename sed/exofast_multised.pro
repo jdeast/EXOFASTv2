@@ -1,5 +1,5 @@
 ;; The SED constrains Teff, logg, [Fe/H], Extinction, and (Rstar/Distance)^2
-function exofast_multised,teff, logg, feh, av, distance, lstar, errscale, sedfile, alpha=alpha, debug=debug, psname=psname, range=range, specphotpath=specphotpath, logname=logname,redo=redo,blend0=blend0,rstar=rstar, sperrscale=sperrscale,spzeropoint=spzeropoint, verbose=verbose
+function exofast_multised,teff, logg, feh, av, distance, lstar, errscale, sedfile, alpha=alpha, debug=debug, psname=psname, range=range, specphotpath=specphotpath, logname=logname,redo=redo,blend0=blend0,rstar=rstar, sperrscale=sperrscale,spzeropoint=spzeropoint, verbose=verbose, computesynk=computesynk, synk=synk, lsun=lsun, pc=pc, rsun=rsun
 
 
 nstars = n_elements(teff)
@@ -15,11 +15,12 @@ if n_elements(lstar) ne nstars then message, 'TEFF and LSTAR must have the same 
 if n_elements(specphotpath) eq 0 then specphotpath=''
 
 ;; store the atmosphere grids in memory to avoid expensive disk IO at each step
-common multised_block, wavelength, nwaves, kapv, kapp1, mag, errmag, flux, errflux, blend, sedbands, weff, widtheff, nbands, filter_curves, nspecfiles, labels, spectrophotometry, specblend, filter_curve_sum, zero_point=zero_point,dlambda
+common multised_block, wavelength, nwaves, kapv, kapp1, mag, errmag, flux, errflux, blend, sedbands, weff, widtheff, nbands, filter_curves, nspecfiles, labels, spectrophotometry, specblend, filter_curve_sum, zero_point=zero_point,dlambda, kfilter, kfilter_sum
 
 ;c=2.9979e14 ;; um/s
-if n_elements(pc) eq 0 then pc=3.0857e18 ;; cm
-if n_elements(rsun) eq 0 then rsun=6.96e10 ;; cm
+if n_elements(pc) eq 0 then pc=3.0856776e18 ;; cm
+if n_elements(rsun) eq 0 then rsun=6.957e10 ;; cm
+if n_elements(lsun) eq 0 then lsun=3.828e33 ;; erg/s
 
 ;; don't do this every time
 if n_elements(flux) eq 0 or keyword_set(redo) then begin
@@ -27,10 +28,16 @@ if n_elements(flux) eq 0 or keyword_set(redo) then begin
    dlambda = 1d-3
    wavelength = dindgen(nwaves)*dlambda+0.1d ;; wavelength scale on which to interpolate
 
+   ;; used to compute synthetic K-band magnitudes for the Mann relation
+   idlfile = filepath('2MASS_2MASS.Ks.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
+   restore, idlfile
+   kfilter = filter
+   kfilter_sum = total(kfilter.transmission)
+   
    ;; read in the SED bands
    readsedfile, sedfile, nstars, sedbands=sedbands, mag=mag,errmag=errmag,blend=blend,$
                 filter_curves=filter_curves, weff=weff, widtheff=widtheff, zero_point=zero_point, $
-                flux=flux, errflux=errflux, filter_curve_sum=filter_curve_sum, logname=logname
+                flux=flux, errflux=errflux, filter_curve_sum=filter_curve_sum, logname=logname,/download_new
 
    blend0 = blend
 
@@ -78,12 +85,13 @@ endif else if n_elements(spzeropoint) eq 0 then begin
 endif else if n_elements(spzeropoint) eq 1 then begin
    spzeropoint = dblarr(nspecfiles>1) + spzeropoint
 endif else begin
-   print, "SPZEROPOINT must be a 1 or NSPECFILES element array"
+   printandlog, "SPZEROPOINT must be a 1 or NSPECFILES element array", logname
    return, !values.d_infinity
 endelse
 
 
 sed = dblarr(nstars,nwaves)
+synk = dblarr(nstars)
 for j=0L, nstars-1 do begin
    if keyword_set(oned) then begin
       ;; round to 0.5 dex in logg and met rather than interpolate
@@ -94,30 +102,26 @@ for j=0L, nstars-1 do begin
    endelse
 
    ;; interpolation failed, skip
-   if ~finite(lamflam1temp[0]) then return, !values.d_infinity
-
+   if ~finite(lamflam1temp[0]) then begin
+      if keyword_set(verbose) then printandlog, 'Interpolation failed', logname
+      return, !values.d_infinity
+   endif
    ;; convert to observed flux -- interpolation breaks flux=sigma*T^4, renormalize
-   constants = mkconstants()
-   fbol0 = (lstar[j]*constants.lsun)/(4d0*!dpi*(distance[j]*pc)^2) 
+   fbol0 = (lstar[j]*lsun)/(4d0*!dpi*(distance[j]*pc)^2) 
    fbol1 = total(lamflam1temp*dlambda/wavelength) 
    lamflam1=lamflam1temp/fbol1*fbol0
 
-   ;lamflam1=lamflam1temp*rstar[j]*rstar[j]*rsun*rsun/distance[j]/distance[j]/pc/pc 
-
-   ;; self consistency check. integral of unextincted atmosphere should be fbol
-;if keyword_set(verbose) then begin
-;if n_elements(psname) ne 0 then begin
-;   fbol0 = (lstar[j]*constants.lsun)/(4d0*!dpi*(distance[j]*pc)^2) 
-;   fbol1 = total(lamflam1*dlambda/wavelength) 
-;   print, 'Fbol = sigma*T^4*(rstar/d)^2 = ' + strtrim(fbol0,2)
-;   print, 'Fbol_I (integrated) = ' + strtrim(fbol1,2)
-;   print, string(fbol0-fbol1)/fbol1*100d0,format='("(Fbol-Fbol_I)/Fbol_I = ",f0.2,"%")'
-;stop
-;endif
-
-   taul1 = kapp1/kapv/1.086*Av[j]
+   ;; apply extinction
+   taul1 = kapp1/kapv/1.086d0*Av[j]
    extinct1 = exp(-taul1)
    sed[j,*] = lamflam1*extinct1
+
+   ;; compute synthetic K-band apparent magnitude
+   if computesynk[j] then begin
+      ksjflux = total(sed[j,*]*kfilter.transmission)/kfilter_sum ;weighted mean of flux
+      synk[j] = -2.5d0*alog10(ksjflux/kfilter.zero_point)
+   endif
+   
 endfor
 
 ;; compute the blended flux in each band
@@ -157,6 +161,8 @@ relative = where(modelfluxneg ne 0,complement=absolute)
 if absolute[0] ne -1 then sedchi2 += exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2)
 if relative[0] ne -1 then sedchi2 += exofast_like(mag[relative]+2.5d0*alog10(modelfluxpos[relative]/modelfluxneg[relative]),0d0,errmag[relative]*errscale,/chi2)
 
+if ~finite(sedchi2) then stop
+
 if 0 then begin
 if randomu(seed) lt 0.03 then $
 print, teff, logg, feh, av, distance, lstar,$
@@ -181,6 +187,9 @@ for i=0L, nspecfiles-1 do begin
    sedchi2 += specphotchi2
    ;print, i, specphotchi2, spzeropoint[i], sperrscale[i], sedchi2, exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2)
 endfor
+
+;print, sedchi2
+
 
 ;debug=1
 if keyword_set(debug) or keyword_set(psname) eq 1 then begin
@@ -233,6 +242,9 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
    xmax = 30
    xmin = 0.1
    ymin = alog10(min([flux[absolute],flux[absolute]-errflux[absolute]])) ;,reform(atmospheres,n_elements(atmospheres))]))
+   ymin = ymin < (alog10(min(max(sed,dim=2)))-1)
+
+;stop
    ymax = alog10(max([flux[absolute],flux[absolute]+errflux[absolute],total(sed,1)]))
 
    ;print, nspecfiles, teff, sperrscale[0], sperrscale[1], spzeropoint[0], spzeropoint[1], sedchi2
@@ -489,6 +501,8 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
    set_plot, mydevice
    
 end
+
+;print, sedchi2
 
 return, sedchi2
 
