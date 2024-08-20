@@ -753,19 +753,40 @@
 ;             where the small-planet volume is infinite. It also
 ;             excludes negative masses which biases the mass high.
 ;
-;  NOVCVE   - When only transits are fit, eccentricity is
-;             parameterized as VCVE. Set this to keep the usual
-;             sqrt(e)cos(omega) sqrt(e)sin(omega) parameterization.
+;  FITVCVE  - An NPLANETS boolean array to parameterize eccentricity
+;             as vcve/lsinw/lcosw. By default, this is set to 1 when
+;             only transits are fit to an eccentric orbit. Otherwise,
+;             it's set to 0, and the eccentricity will be
+;             parameterized as sqrt(e)cos(omega) and
+;             sqrt(e)sin(omega). Use this array to override this
+;             default parameterization.
 ;
-;  NOCHORD  - When only transits are fit, cosi is parameterized as
-;             chord. Set this to keep cosi.
+;             For example, when fitting primary and secondary eclipses
+;             (without RVs), the constraint in sqrt(e)cos(omega) and
+;             sqrt(e)sin(omega) space may be good, and you may wish to
+;             override the default (FITVCVE=[0]). If you only have an
+;             upper limit from RVs, you may wish to override the
+;             default (FITVCVE=[1]).
 ;
-;  FITSIGN  - When only transits are fit, e is parameterized as VCVE,
-;             but solving for e requires a quadratic. By default, a
-;             sign is fit to choose the solution. Set this to zeros to
-;             use the degenerate parameter L to determine the sign. 
-;             See Eastman, 2023 (https://arxiv.org/abs/2309.14410)
-; 
+;             Typically, FITVCVE, FITSIGN, and FITCHORD will all be
+;             the same. Specifying only FITVCVE will automatically set
+;             the others. Setting FITSIGN and FITCHORD is only
+;             necessary when you want to mix and match
+;             parameterizations.
+;
+;  FITSIGN  - An NPLANETS boolean array. When FITVCVE is set, solving
+;             for e requires a quadratic. By default, this is set when
+;             FITVCVE is set, and a sign will be fit to choose the
+;             solution. Set this to zero to use the degenerate
+;             parameter L to determine the sign.  See Eastman, 2023
+;             (https://arxiv.org/abs/2309.14410)
+;
+;  FITCHORD - An NPLANETS boolean array to parameterize inclination as
+;             the transit chord instead of the cosi. By default, this
+;             is set when FITVCVE is set (even if the user has changed
+;             FITVCVE). See the documentation for FITVCVE for how and
+;             why.
+;
 ;  FITTT    - TT is the minimum projected separation, the intuitive
 ;             defintion of the transit time, but one that must be
 ;             numerically computed. By default, we fit for the time of
@@ -878,6 +899,11 @@
 ;             NOTE: Only saved links in the chain count toward
 ;             MAXSTEPS, so if the MCMC chains run to MAXSTEPS,
 ;             doubling this value will double the runtime.
+;
+;  MAXMEM   - The maximum memory for the fit, in GB. If MAXSTEPS is
+;             not set, it will choose MAXSTEPS so the fit will use
+;             this much memory. Default is 1 GB. MAXMEM is ignored if
+;             MAXSTEPS is set.
 ;
 ;  MAXTIME  - The maximum runtime for the DEMC portion of the code, in
 ;             seconds. If set, the fit will begin wrapping up after
@@ -1186,8 +1212,9 @@ pro exofastv2, priorfile=priorfile, $
                yy=yy, nomist=nomist, parsec=parsec, $
                torres=torres, mannrad=mannrad,mannmass=mannmass, $
                mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+               massloss=massloss,massemfloor=massemfloor,$
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
-               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$              
                ;; BEER model inputs
                fitthermal=fitthermal, fitellip=fitellip, $
                fitreflect=fitreflect, fitphase=fitphase, $
@@ -1214,7 +1241,7 @@ pro exofastv2, priorfile=priorfile, $
                fitramp=fitramp, fitwavelet=fitwavelet, $
                ;; reparameterization inputs
                fitlogmp=fitlogmp,$
-               novcve=novcve, nochord=nochord, fitsign=fitsign, $
+               fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
                fittt=fittt, earth=earth, $
                ;; plotting inputs
                transitrange=transitrange,rvrange=rvrange,$
@@ -1222,7 +1249,7 @@ pro exofastv2, priorfile=priorfile, $
                ;; debugging inputs
                debug=debug, verbose=verbose, delay=delay, $
                ;; MCMC inputs
-               maxsteps=maxsteps, nthin=nthin, maxtime=maxtime, $
+               maxsteps=maxsteps, nthin=nthin, maxmem=maxmem, maxtime=maxtime, $
                maxgr=maxgr, mintz=mintz, $
                dontstop=dontstop, $
                ntemps=ntemps, tf=tf, keephot=keephot, $
@@ -1240,12 +1267,20 @@ pro exofastv2, priorfile=priorfile, $
 ;; this is the stellar system structure
 COMMON chi2_block, ss
 
-;; if a virtual machine or runtime license, read the arguments from args.txt
-if lmgr(/vm) or lmgr(/runtime) then begin
-   ;; IDL_IDLBridge disabled in the virtual machine
-   ;; no multi-threading without a license :(
-   nthreads = 1L 
+;; what license am I using?
+defsysv, '!GDL', exists=runninggdl  
+if runninggdl then begin
+   license = 'gdl'
+endif else if lmgr(/vm) then begin
+   license = 'vm'
+endif else if lmgr(/runtime) then begin
+   license = 'runtime'
+endif else begin
+   license = 'interactive'
+endelse
 
+;; if a virtual machine or runtime license, read the arguments from args.txt
+if license eq 'vm' or license eq 'runtime' then begin
    par = command_line_args(count=numargs)
    if numargs eq 1 then begin
       argfile = par[0]
@@ -1263,6 +1298,7 @@ if lmgr(/vm) or lmgr(/runtime) then begin
              yy=yy, nomist=nomist, parsec=parsec, $
              torres=torres, mannrad=mannrad, mannmass=mannmass, $
              mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+             massloss=massloss,massemfloor=massemfloor,$
              teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
              rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
              fitthermal=fitthermal, fitellip=fitellip, $
@@ -1285,17 +1321,18 @@ if lmgr(/vm) or lmgr(/runtime) then begin
              fitspline=fitspline, splinespace=splinespace, $
              fitramp=fitramp, fitwavelet=fitwavelet, $              
              fitlogmp=fitlogmp,$
-             novcve=novcve, nochord=nochord, fitsign=fitsign, $
+             fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
              fittt=fittt, earth=earth, $             
              transitrange=transitrange,rvrange=rvrange,$
              sedrange=sedrange,emrange=emrange, $
              debug=debug, verbose=verbose, delay=delay,$
-             maxsteps=maxsteps, nthin=nthin, maxtime=maxtime, $
+             maxsteps=maxsteps, nthin=nthin, maxmem=maxmem, maxtime=maxtime, $
              maxgr=maxgr, mintz=mintz, $
              dontstop=dontstop, $              
              ntemps=ntemps,tf=tf,keephot=keephot,$
              randomfunc=randomfunc, seed=seed,$
              stretch=stretch,$
+             nthreads=nthreads,$
              skiptt=skiptt, $
              usernote=usernote,$
              mksummarypg=mksummarypg,$
@@ -1304,6 +1341,15 @@ if lmgr(/vm) or lmgr(/runtime) then begin
              logname=logname
 
 endif
+
+;; IDL_IDLBridge disabled in the virtual machine
+;; no multi-threading without a license :(
+;; default to NCORES threads if we're running a full copy of IDL
+if license eq 'gdl' or license eq 'vm' then begin
+   nthreads=1
+endif else if n_elements(nthreads) ne 1 then begin
+   nthreads = !cpu.hw_ncpu
+endif ;; else use the user's input   
 
 ;; default prefix for all output files (filename without extension)
 if n_elements(prefix) eq 0 then prefix = 'fitresults/planet.'
@@ -1317,18 +1363,7 @@ if n_elements(usernote) ne 0 then printandlog, usernote, logname
 ;; name of the chi square function
 chi2func = 'exofast_chi2v2'
 
-;; compile all routines now to keep output legible 
-;; resolve_all doesn't interpret execute; it's also broken prior to IDL v6.4(?)
-defsysv, '!GDL', exists=runninggdl  
-
-;; default to NCORES threads, if we're running a full copy of IDL
-if runninggdl or lmgr(/runtime) or lmgr(/vm) then begin
-   nthreads=1
-endif else if n_elements(nthreads) ne 1 then begin
-   nthreads = !cpu.hw_ncpu
-endif ;; else use the user's input   
-
-if double(!version.release) ge 6.4d0 and ~lmgr(/vm) and ~lmgr(/runtime) and ~runninggdl then $
+if double(!version.release) ge 6.4d0 and license eq 'interactive' then $
    resolve_all, resolve_either=[chi2func,'exofast_random','ramp_func'],skip_routines=['cggreek'],/cont,/quiet
 
 ;; output to log file too
@@ -1385,6 +1420,7 @@ ss = mkss(priorfile=priorfile, $
           yy=yy, nomist=nomist, parsec=parsec, $
           torres=torres, mannrad=mannrad, mannmass=mannmass,$
           mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+          massloss=massloss,massemfloor=massemfloor,$
           teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
           rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
           ;; BEER model inputs
@@ -1413,7 +1449,7 @@ ss = mkss(priorfile=priorfile, $
           fitramp=fitramp, fitwavelet=fitwavelet, $            
           ;; reparameterization inputs
           fitlogmp=fitlogmp,$
-          novcve=novcve, nochord=nochord, fitsign=fitsign, $
+          fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
           fittt=fittt, earth=earth, $
           ;; plotting inputs
           transitrange=transitrange,rvrange=rvrange,$
@@ -1436,7 +1472,8 @@ if n_elements(maxgr) eq 0 then maxgr = 1.01d0
 
 ;; by default, use 1 GB of RAM and set NTHIN so it converges
 if n_elements(maxsteps) eq 0 then begin
-   maxsteps = round(1024d0^3/(double(ss.nchains)*npars*8d0))
+   if n_elements(maxmem) eq 0 then maxmem = 1d0
+   maxsteps = round(maxmem*1024d0^3/(double(ss.nchains)*npars*8d0))
    
    ;; set to 10x the limit expected from an idealized Gaussian case of N parameters
    if n_elements(nthin) eq 0 then begin
@@ -1512,7 +1549,7 @@ printandlog, 'Par #      Par Name    Par Value       Amoeba Scale', logname
 for i=0, n_elements(name)-1 do printandlog, string(i, name[i], pars[i], scale[i], format='(i3,x,a15,x,f14.6,x,f14.6)'), logname
 printandlog, '', logname
 
-if ss.debug and ~lmgr(/vm) then begin
+if ss.debug and license eq 'interactive' then begin
    printandlog, 'program halted to give you time to inspect the priors. Type ".con" to continue', logname
    stop
 end
@@ -1603,8 +1640,6 @@ if nthreads gt 1 then begin
          ;; EXECUTE is ok here, since we can't use VM with IDLBridge anyway
          varname = entries[0]
          junk = execute("thread_array[i].obridge->setvar,'" + varname + "'," + varname)
-;         print, 'setting ' + varname + ' to '
-;         junk = execute('print, ' + strtrim(varname,2))
       endfor
 
       ;; disable NaN warnings inside each thread
@@ -1615,9 +1650,13 @@ if nthreads gt 1 then begin
       thread_array[i].obridge->execute,'cd, cwd'
       
       ;; compile all the codes in each thread so compilation messages don't pollute the screen
-      if double(!version.release) ge 6.4d0 and ~lmgr(/vm) and ~lmgr(/runtime) and ~runninggdl then $
-         thread_array[i].obridge->execute, "resolve_all, resolve_either=[chi2func,'exofast_random','ramp_func'], resolve_procedure=['exofastv2'],skip_routines=['cggreek'],/cont,/quiet"
-         
+      if double(!version.release) ge 6.4d0 and license eq 'interactive' then begin
+         thread_array[i].obridge->execute, "resolve_all, resolve_either=[chi2func,'exofast_random','ramp_func','mkss'], resolve_procedure=['exofastv2'],skip_routines=['cggreek'],/cont,/quiet"
+      endif else if license eq 'runtime' then begin
+         savfile = filepath('exofastv2.sav',root_dir=getenv('EXOFAST_PATH'))
+         thread_array[i].obridge->execute, "restore, '" + savfile + "'"
+      endif
+
       ;; create the stellar stucture within each thread
       thread_array[i].obridge->execute,$
          'ss = mkss(priorfile=priorfile, prefix=prefix,'+$
@@ -1631,6 +1670,7 @@ if nthreads gt 1 then begin
          'yy=yy, nomist=nomist, parsec=parsec,'+ $
          'torres=torres, mannrad=mannrad, mannmass=mannmass,'+$
          'mannsynrad=mannsynrad, mannsynmass=mannsynmass,'+$
+         'massloss=massloss,massemfloor=massemfloor,'+$
          'teffemfloor=teffemfloor, fehemfloor=fehemfloor,'+$
          'rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,'+$
          'fitthermal=fitthermal, fitellip=fitellip,'+ $
@@ -1653,7 +1693,7 @@ if nthreads gt 1 then begin
          'fitspline=fitspline, splinespace=splinespace,'+$
          'fitramp=fitramp, fitwavelet=fitwavelet,'+$
          'fitlogmp=fitlogmp,'+$
-         'novcve=novcve, nochord=nochord, fitsign=fitsign,'+$
+         'fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign,'+$
          'fittt=fittt, earth=earth,'+$
          'transitrange=transitrange,rvrange=rvrange,'+$
          'sedrange=sedrange,emrange=emrange,'+$
@@ -1661,6 +1701,7 @@ if nthreads gt 1 then begin
          '/silent,'+$
          'chi2func=chi2func,'+$
          'logname=logname, badstart=badstart)'
+
    endfor
 endif
 
@@ -1745,6 +1786,7 @@ mcmcss = mkss(priorfile=priorfile, $
               yy=yy, nomist=nomist, parsec=parsec, $
               torres=torres, mannrad=mannrad, mannmass=mannmass,$
               mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+              massloss=massloss,massemfloor=massemfloor,$
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
               ;; BEER model inputs
@@ -1773,7 +1815,7 @@ mcmcss = mkss(priorfile=priorfile, $
               fitramp=fitramp, fitwavelet=fitwavelet, $            
               ;; reparameterization inputs
               fitlogmp=fitlogmp,$
-              novcve=novcve, nochord=nochord, fitsign=fitsign, $
+              fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
               fittt=fittt, earth=earth, $
               ;; plotting inputs
               transitrange=transitrange,rvrange=rvrange,$
@@ -1832,7 +1874,7 @@ priorfile2 = file_dirname(prefix) + path_sep() + file_basename(strjoin(priorfile
 mkprior2, mcmcss=mcmcss, priorfilename=priorfile2
 
 ;; GDL compatibility
-if runninggdl then begin
+if license eq 'gdl' then begin
    if keyword_set(keephot) and ntemps gt 1 then cmsave, mcmcss, hotpars, hotchi2, filename=idlfile $
    else cmsave, mcmcss, filename=idlfile
 endif else begin
