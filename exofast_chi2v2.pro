@@ -405,7 +405,7 @@ endif
 ;; derive the model parameters from the step parameters
 ;; (returns -1 if can't be derived due to non-physical inputs)
 bad = step2pars(ss,verbose=(ss.debug or ss.verbose),logname=ss.logname)
-if bad then begin
+if bad ne 0 then begin
    if ss.debug or ss.verbose then printandlog, 'stellar system is bad', ss.logname
    return, !values.d_infinity
 endif
@@ -775,24 +775,46 @@ for i=0L, ss.nstars-1 do begin
    if ss.mist[i] then begin
       if keyword_set(psname) then epsname = psname + '.mist.' + string(i,format='(i03)') + '.eps'
 
-      mistchi2 = massradius_mist(ss.star[i].eep.value, $
-                                 ss.star[i].mstar.value,$
-                                 ss.star[i].initfeh.value, $
-                                 ss.star[i].age.value, $
-                                 ss.star[i].teff.value,$
-                                 ss.star[i].rstar.value, $
-                                 ss.star[i].feh.value, $
-                                 debug=ss.debug, $
-                                 epsname=epsname, $
-                                 gravitysun=ss.constants.gravitysun, $
-                                 /fitage,$;=ss.star[i].age.fit, $
-                                 ageweight=ageweight, $
-                                 logname=ss.logname, verbose=ss.verbose,$
-                                 tefffloor=ss.teffemfloor, $
-                                 fehfloor=ss.fehemfloor, $
-                                 rstarfloor=ss.rstaremfloor, $
-                                 agefloor=ss.ageemfloor, pngname=pngname,$
-                                 range=ss.emrange)
+      if ss.star[i].initmass.fit then begin
+         mistchi2 = massradius_mist(ss.star[i].eep.value, $
+                                    ss.star[i].mstar.value,$
+                                    ss.star[i].initfeh.value, $
+                                    ss.star[i].age.value, $
+                                    ss.star[i].teff.value,$
+                                    ss.star[i].rstar.value, $
+                                    ss.star[i].feh.value, $
+                                    initmass=ss.star[i].initmass.value,$
+                                    debug=ss.debug, $
+                                    epsname=epsname, $
+                                    gravitysun=ss.constants.gravitysun, $
+                                    /fitage,$ ;=ss.star[i].age.fit, $
+                                    ageweight=ageweight, $
+                                    logname=ss.logname, verbose=ss.verbose,$
+                                    tefffloor=ss.teffemfloor, $
+                                    fehfloor=ss.fehemfloor, $
+                                    rstarfloor=ss.rstaremfloor, $
+                                    agefloor=ss.ageemfloor, pngname=pngname,$
+                                    range=ss.emrange)
+      endif else begin 
+         mistchi2 = massradius_mist(ss.star[i].eep.value, $
+                                    ss.star[i].mstar.value,$
+                                    ss.star[i].initfeh.value, $
+                                    ss.star[i].age.value, $
+                                    ss.star[i].teff.value,$
+                                    ss.star[i].rstar.value, $
+                                    ss.star[i].feh.value, $
+                                    debug=ss.debug, $
+                                    epsname=epsname, $
+                                    gravitysun=ss.constants.gravitysun, $
+                                    /fitage,$ ;=ss.star[i].age.fit, $
+                                    ageweight=ageweight, $
+                                    logname=ss.logname, verbose=ss.verbose,$
+                                    tefffloor=ss.teffemfloor, $
+                                    fehfloor=ss.fehemfloor, $
+                                    rstarfloor=ss.rstaremfloor, $
+                                    agefloor=ss.ageemfloor, pngname=pngname,$
+                                    range=ss.emrange)
+      endelse
 
       ;; if there's more than one star with the same age and initfeh,
       ;; make an isochrone with all of them on it
@@ -805,6 +827,7 @@ for i=0L, ss.nstars-1 do begin
                            mstar=ss.star[match].mstar.value,$
                            teff=ss.star[match].teff.value,$
                            rstar=ss.star[match].rstar.value,$
+                           eep=ss.star[match].eep.value,$
                            /plotmodel,epsname=isoname
          endif
       endif
@@ -905,7 +928,7 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
    lstarsed = 4d0*!dpi*rstarsed^2*teffsed^4*ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2 ;; lsun
    if nfit gt 0 then begin
       rstarsed[tofit] = ss.star[tofit].rstarsed.value
-      lstarsed[tofit] = 4d0*!dpi*rstarsed^2*teffsed^4*ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2 ;; lsun
+      lstarsed[tofit] = 4d0*!dpi*rstarsed[tofit]^2*teffsed[tofit]^4*ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2 ;; lsun
       sedchi2 += total(((lstarsed[tofit] - ss.star[tofit].lstar.value)/(ss.fbolsedfloor*lstarsed[tofit]))^2)
    endif
 
@@ -942,11 +965,12 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
                                   ss.star.distance.value, lstarsed, $
                                   ss.star[0].errscale.value, $
                                   ss.sedfile, rstar=ss.star.rstarsed.value,$
-                                  debug=ss.debug, psname=epsname,$
+                                  debug=ss.debug, verbose=ss.verbose, psname=epsname,$
                                   range=ss.sedrange,specphotpath=ss.specphotpath, $
                                   sperrscale=ss.specphot.sperrscale.value,$
                                   spzeropoint=ss.specphot.spzeropoint.value,$
-                                  computesynk=(ss.mannsynrad or ss.mannsynmass), synk=synk)
+                                  computesynk=(ss.mannsynrad or ss.mannsynmass), synk=synk, $
+                                  lsun=ss.constants.lsun, rsun=ss.constants.rsun, pc=ss.constants.pc)
    endif else begin
       ;; Keivan Stassun's SED
       junk = exofast_sed(ss.star.fluxfile, teffsed, $
@@ -1220,8 +1244,17 @@ for j=0L, ss.ntran-1 do begin
          matchband = (where(*ss.dilutebandndx eq ss.transit[j].bandndx))[0]
          planetndx = ss.transit[j].pndx
          starndx = ss.planet[planetndx].starndx
-         dilute = 1d0-starflux[matchband,starndx]/total(starflux[matchband,matchstar])      
-         dilutechi2 = ((ss.transit[j].dilute.value - dilute)/(dilute*0.05d0))^2   
+
+         ;; see FITDILUTE documentation in exofastv2.pro
+         F1 = starflux[matchband,starndx]
+         F2 = total(starflux[matchband,matchstar]) - F1
+         X = F2/F1
+         dilute = X/(X+1)
+;         dilute = 1d0-F2/(F1+F2)
+;         dilute = 1d0-starflux[matchband,starndx]/total(starflux[matchband,matchstar])      
+
+
+         dilutechi2 = ((ss.transit[j].dilute.value - dilute)/(dilute*0.02d0))^2   
          chi2 += dilutechi2
 
          if ss.verbose then begin
