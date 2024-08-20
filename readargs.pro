@@ -11,6 +11,7 @@ pro readargs, argfile, priorfile=priorfile, $
               yy=yy, nomist=nomist, parsec=parsec, $
               torres=torres, mannrad=mannrad, mannmass=mannmass, $
               mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+              massloss=massloss,massemfloor=massemfloor,$
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
               fitthermal=fitthermal, fitellip=fitellip, $
@@ -33,22 +34,23 @@ pro readargs, argfile, priorfile=priorfile, $
               fitspline=fitspline, splinespace=splinespace, $
               fitramp=fitramp, fitwavelet=fitwavelet, $              
               fitlogmp=fitlogmp,$
-              novcve=novcve, nochord=nochord, fitsign=fitsign, $
+              fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
               fittt=fittt, earth=earth, $             
               transitrange=transitrange,rvrange=rvrange,$
               sedrange=sedrange,emrange=emrange, $
               debug=debug, verbose=verbose, delay=delay,$
-              maxsteps=maxsteps, nthin=nthin, maxtime=maxtime, $
+              maxsteps=maxsteps, nthin=nthin, maxmem=maxmem, maxtime=maxtime, $
               maxgr=maxgr, mintz=mintz, $
               dontstop=dontstop, $              
               ntemps=ntemps,tf=tf,keephot=keephot,$
               randomfunc=randomfunc, seed=seed,$
               stretch=stretch,$
+              nthreads=nthreads,$
               skiptt=skiptt, $
               usernote=usernote,$
               mksummarypg=mksummarypg,$
               nocovar=nocovar,$
-              plotonly=plotonly, bestonly=bestonly,$
+              plotonly=plotonly, bestonly=bestonly, $
               logname=logname
 
 ;; first get the log name so we can log any errors
@@ -236,10 +238,10 @@ while not eof(lun) do begin
             emrange = double(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'I180' then begin
             i180 = boolean(json_parse(entries[1],/toarray))
-         endif else if strupcase(strtrim(entries[0],2)) eq 'NOVCVE' then begin
-            novcve = boolean(json_parse(entries[1],/toarray))
-         endif else if strupcase(strtrim(entries[0],2)) eq 'NOCHORD' then begin
-            nochord = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITVCVE' then begin
+            fitvcve = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITCHORD' then begin
+            fitchord = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITSIGN' then begin
             fitsign = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NOCOVAR' then begin
@@ -248,6 +250,8 @@ while not eof(lun) do begin
             alloworbitcrossing = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'STRETCH' then begin
             stretch = boolean(entries[1])
+         endif else if strupcase(strtrim(entries[0],2)) eq 'NTHREADS' then begin
+            nthreads = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITSPLINE' then begin
             fitspline = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'SPLINESPACE' then begin
