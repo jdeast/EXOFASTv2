@@ -27,8 +27,10 @@ nextgen=1
 if keyword_set(nextgen) then nextgenpath=filepath('',root_dir=getenv("EXOFAST_PATH"),subdir=['sed','nextgenfin'])
 
 if n_elements(model) eq 0 then begin
-   specfiles = file_search(nextgenpath + '*.spec.idl',count=nfiles)
-   model = ptrarr(nfiles,/allocate_heap)
+;   specfiles = file_search(nextgenpath + '*.spec.idl',count=nfiles)
+;   model = ptrarr(nfiles,/allocate_heap)
+   specfiles = ['']
+   model = ptr_new(/allocate_heap)  
    w1 = findgen(24000)/1000+0.1 ;; wavelength scale on which to interpolate
 endif
 
@@ -79,25 +81,30 @@ if allowedteff[teffndx] gt teff then teffndx -= 1
 teffndx = teffndx < (n_elements(allowedteff)-2)
 
 if keyword_set(nextgen) or keyword_set(dusty) or keyword_set(cond) then begin
-
    lamflams = dblarr(24000,2,2,2)
    for i=0, 1 do begin
       for j=0, 1 do begin
          for k=0, 1 do begin
             for l=0, nalpha-1 do begin
+               ;;print, nextgenpath + 'lte' + teffstr[teffndx + i] + loggstr[loggndx+j] + zstr[zndx+k] + alphastr[l]+'.NextGen.spec.idl'
                filename = file_search(nextgenpath + 'lte' + teffstr[teffndx + i] + loggstr[loggndx+j] + zstr[zndx+k] + alphastr[l]+'.NextGen.spec.idl')
-               match = (where(specfiles eq filename[0]))[0]
-               if match ne -1 then begin
-                  if n_elements(*model[match]) eq 0 then begin
-                     restore, specfiles[match]
+               if file_test(filename) then begin
+                  match = (where(specfiles eq filename[0]))[0]
+                  if match[0] ne -1 then begin
+                     lamflams[*,i,j,k] = *model[match]
+                  endif else begin
+                     restore, filename
                      lamflams[*,i,j,k] = lamflam1
-                     *model[match] = lamflam1 ;; populate the model variable for next time
-                  endif else lamflams[*,i,j,k] = *model[match]
+                     ;; populate the model variable for next time
+                     specfiles = [specfiles,filename]
+                     model = [model,ptr_new(/allocate_heap)]
+                     *model[n_elements(model)-1] = lamflam1
+                  endelse
                   break
                endif 
             endfor
             ;; the model file doesn't exist. Unphysical?
-            if match[0] eq -1 then begin
+            if ~file_test(filename) then begin
                if keyword_set(verbose) then printandlog, errmsg, logname
                lamflam = !values.d_nan
                return
