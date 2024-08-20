@@ -91,6 +91,9 @@ filterids = ['GAIA/GAIA2r.Gbp',$
              'GAIA/GAIA3.Grp',$
              'GAIA/GAIA3.G',$
              'Keck/NIRC2.Ks',$
+             'Keck/NIRC2.J',$
+             'Keck/NIRC2.Hcont',$
+             'Keck/NIRC2.Kcont',$
              'Keck/NIRC2.Brgamma',$
              '2MASS/2MASS.J',$
              '2MASS/2MASS.H',$
@@ -116,11 +119,27 @@ filterids = ['GAIA/GAIA2r.Gbp',$
              'WIYN/NESSI.z',$
              'Misc/APASS.B',$
              'Misc/APASS.V',$
+             'Generic/Cousins.R',$
              'Generic/Cousins.I',$
              'Misc/APASS.sdss_g',$
              'Misc/APASS.sdss_r',$
              'Misc/APASS.sdss_i',$
-             'Misc/APASS.sdss_z']
+             'Misc/APASS.sdss_z',$
+             'Generic/Stromgren.u',$
+             'Generic/Stromgren.v',$
+             'Generic/Stromgren.b',$
+             'Generic/Stromgren.y',$
+             'HST/WFPC2-WF.F336W',$
+             'HST/WFPC2-WF.F439W',$
+             'HST/WFPC2-WF.F555W',$
+             'HST/WFPC2-WF.F675W',$
+             'HST/WFPC2-WF.F814W',$
+             'HST/WFPC2-WF.F850LP',$
+             'HST/NICMOS2.F110W',$
+             'HST/NICMOS2.F180M',$
+             'HST/NICMOS2.F207M',$
+             'HST/NICMOS2.F222M'$
+            ]
              
 for i=0L, n_elements(filterids)-1 do begin
    getfilter, filterids[i],/redo
