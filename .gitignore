@@ -21,4 +21,5 @@ examples/*/*.bak
 sed/mist/feh*
 sed/mist/*.txz
 sed/filtercurves/*.xml
+sed/filtercurves/*.idl
 parsec/prosen
