@@ -49,6 +49,7 @@ function mkss, priorfile=priorfile, $
                yy=yy0, nomist=nomist, parsec=parsec0, $
                torres=torres0, mannrad=mannrad0, mannmass=mannmass0,$
                mannsynrad=mannsynrad0, mannsynmass=mannsynmass0, $
+               massloss=massloss,massemfloor=massemfloor,$
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
                rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
                ;; BEER model inputs
@@ -77,7 +78,7 @@ function mkss, priorfile=priorfile, $
                fitramp=fitramp, fitwavelet=fitwavelet, $            
                ;; reparameterization inputs
                fitlogmp=fitlogmp,$
-               novcve=novcve, nochord=nochord, fitsign=fitsign, $
+               fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
                fittt=fittt, earth=earth, $
                ;; plotting inputs
                transitrange=transitrange,rvrange=rvrange,$
@@ -110,21 +111,28 @@ if n_elements(nomist) eq 0 then begin
    ;; default uses MIST for all stars
    mist = bytarr(nstars)+1B
 endif else if n_elements(nomist) eq 1 then begin
-   if keyword_set(nomist) then begin
-      ;; if set as a keyword, disable for all stars
-      mist = bytarr(nstars)
-   endif else begin
-      mist = bytarr(nstars)+1B
-   endelse
+   mist = bytarr(nstars) + (~keyword_set(nomist))
 endif else if n_elements(nomist) eq nstars then begin
    ;; if set as an NSTARS array, use array
    mist = ~nomist
 endif else begin
-   printandlog, 'NOMIST must have 0, 1, or NSTARS elements', lognname
+   printandlog, 'NOMIST must have 0, 1, or NSTARS elements', logname
    badstart = 1
    return, -1
 endelse
 
+if n_elements(massloss) eq 0 then begin
+   massloss = bytarr(nstars)
+endif else if n_elements(massloss) eq 1 then begin
+   massloss = bytarr(nstars)+keyword_set(massloss)
+endif else if n_elements(massloss) eq nstars then begin
+   ;; nothing, keep user input
+endif else begin
+   printandlog, 'MASSLOSS must have 0, 1, or NSTARS elements', logname
+   badstart = 1
+   return, -1   
+endelse
+   
 if n_elements(parsec0) eq 0 then begin
    ;; don't use PARSEC by default
    parsec = bytarr(nstars)
@@ -300,13 +308,13 @@ if n_elements(fitlogmp) ne nplanets and n_elements(fitlogmp) gt 1 then begin
    badstart=1
    return, -1
 endif
-if n_elements(novcve) ne nplanets and n_elements(novcve) gt 1 then begin
-   printandlog, "NOVCVE must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+if n_elements(fitvcve) ne nplanets and n_elements(fitvcve) gt 1 then begin
+   printandlog, "FITVCVE must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
    badstart=1
    return, -1
 endif
-if n_elements(nochord) ne nplanets and n_elements(nochord) gt 1 then begin
-   printandlog, "NOCHORD must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+if n_elements(fitchord) ne nplanets and n_elements(fitchord) gt 1 then begin
+   printandlog, "FITCHORD must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
    badstart=1
    return, -1
 endif
@@ -702,9 +710,6 @@ endelse
 
 if n_elements(circular) ne nplanets or nplanets eq 0 then circular = bytarr(nplanets>1)
 if n_elements(rossiter) ne nplanets or nplanets eq 0 then rossiter = bytarr(nplanets>1)
-if n_elements(novcve) ne nplanets or nplanets eq 0 then novcve = bytarr(nplanets>1)
-if n_elements(nochord) ne nplanets or nplanets eq 0 then nochord = bytarr(nplanets>1)
-if n_elements(fitsign) ne nplanets or nplanets eq 0 then fitsign = bytarr(nplanets>1)+1B
 if n_elements(fitbeam) ne nplanets or nplanets eq 0 then fitbeam = bytarr(nplanets>1)
 if n_elements(derivebeam) ne nplanets or nplanets eq 0 then derivebeam = bytarr(nplanets>1)
 
@@ -737,6 +742,24 @@ if n_elements(fitlogmp) eq 0 then fitlogmp = bytarr(nplanets>1)
 
 if n_elements(chen) ne nplanets or nplanets eq 0 then chen = fittran xor fitrv
 if n_elements(i180) ne nplanets or nplanets eq 0 then i180 = bytarr(nplanets>1)
+
+;; by default, fit vcve, chord, and sign for transit only, eccentric fits
+if n_elements(fitvcve) ne nplanets or nplanets eq 0 then fitvcve = bytarr(nplanets>1) + !values.d_nan
+if n_elements(fitchord) ne nplanets or nplanets eq 0 then fitchord = bytarr(nplanets>1) + !values.d_nan
+if n_elements(fitsign) ne nplanets or nplanets eq 0 then fitsign = bytarr(nplanets>1) + !values.d_nan
+for i=0, nplanets-1 do begin
+
+   if ~finite(fitvcve[i]) then begin
+      if ~fitrv[i] and fittran[i] and ~circular[i] then fitvcve[i] = 1 $
+      else fitvcve[i] = 0
+   endif
+
+   ;; these typically go hand in hand
+   if ~finite(fitchord[i]) then fitchord[i] = fitvcve[i]
+   if ~finite(fitsign[i]) then fitsign[i] = fitvcve[i]
+   
+endfor
+   
 
 if n_elements(fittran) ne nplanets and nplanets ne 0 then begin
    printandlog, "FITTRAN must have NPLANETS elements", logname
@@ -872,6 +895,17 @@ mstar.description = 'Mass'
 mstar.latex = 'M_*'
 mstar.label = 'mstar'
 mstar.cgs = 1.9891d33
+
+initmass = parameter
+initmass.value = mstar.value
+initmass.unit = '\msun'
+initmass.description = 'Initial Mass'
+initmass.latex = 'M_{*,0}'
+initmass.label = 'initmass'
+initmass.cgs = 1.9891d33
+initmass.fit = 0
+initmass.derive=0
+initmass.scale = 0.1
 
 logg = parameter
 logg.value = 4.44d0
@@ -1528,8 +1562,7 @@ te0.description = 'Obs time of sec min proj sep'
 te0.latex = 'T_{E,0}'
 te0.label = 'te0'
 te0.cgs = 86400d0
-if nplanets eq 0 then te.derive = 0
-
+if nplanets eq 0 then te0.derive = 0
 
 phase = parameter
 phase.unit = ''
@@ -2143,6 +2176,7 @@ spzeropoint.derive = 0
 ;; for each star
 columnlabels = ''
 star = create_struct(mstar.label,mstar,$
+                     initmass.label,initmass,$
                      rstar.label,rstar,$
                      rstarsed.label,rstarsed,$
                      lstar.label,lstar,$
@@ -2426,6 +2460,7 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'mannmass', mannmass,$
                    'mannsynrad', mannsynrad,$
                    'mannsynmass', mannsynmass,$
+                   'massloss', massloss,$
                    'fbolsedfloor', fbolsedfloor,$
                    'teffsedfloor', teffsedfloor,$
                    'fehsedfloor', fehsedfloor,$
@@ -2477,8 +2512,8 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'fitwavelet',fitwavelet,$
                    'ninterp',ninterp,$
                    'exptime',exptime,$
-                   'novcve',novcve,$
-                   'nochord',nochord,$
+                   'fitvcve',fitvcve,$
+                   'fitchord',fitchord,$
                    'fitsign',fitsign,$
                    'chi2func',chi2func,$
                    'fittt',fittt,$
@@ -2603,6 +2638,12 @@ for i=0L, nstars-1 do begin
       ss.star[i].eep.derive=0      
    endelse
 
+   ;; fit mass loss (only supported for MIST)
+   if ss.mist[i] and ss.massloss[i] then begin
+      ss.star[i].initmass.fit=1
+      ss.star[i].initmass.derive=1
+   endif
+   
    ;; if we're using the Mann relation, we need to fit the
    ;; distance and apparent K band magnitude
    if ss.mannrad[i] or ss.mannmass[i] or ss.mannsynrad[i] or ss.mannsynmass[i] then begin
@@ -2698,9 +2739,11 @@ for i=0, nplanets-1 do begin
    if ss.planet[i].fittran then begin
       ss.planet[i].tt.derive = 1B
       ss.planet[i].te.derive = 1B
+      ss.planet[i].te0.derive = 1B
    endif else begin
       ss.planet[i].tt.derive = 0B
       ss.planet[i].te.derive = 0B
+      ss.planet[i].te0.derive = 0B
    endelse
 
    if ss.planet[i].fittran and fittt[i] then begin
@@ -2710,7 +2753,7 @@ for i=0, nplanets-1 do begin
 
    ;; fit in Vc/Ve, lcosw, lsinw, and sign if only fitting transit (far more efficient)
    ;; fit in tfwhm0, lcosw, lsinw, and sign if only fitting transit (far more efficient)
-   if ~ss.planet[i].fitrv and ss.planet[i].fittran and ~circular[i] and ~novcve[i] then begin
+   if fitvcve[i] then begin
       ss.planet[i].secosw.fit = 0
       ss.planet[i].sesinw.fit = 0
       ss.planet[i].lsinw.fit = 0
@@ -2729,16 +2772,14 @@ for i=0, nplanets-1 do begin
       if fitsign[i] then begin
          ss.planet[i].sign.fit = 1
          ss.planet[i].sign.derive = 1
-;         ss.planet[i].sign2.fit = 1
-;         ss.planet[i].sign2.derive = 1
       endif
-
-      ;; reparameterize cosi as chord
-      if ~nochord[i] then begin
-         ss.planet[i].cosi.fit = 0
-         ss.planet[i].chord.fit = 1         
-         ss.planet[i].chord.derive = 1
-      endif
+   endif
+   
+   ;; reparameterize cosi as chord
+   if fitchord[i] then begin
+      ss.planet[i].cosi.fit = 0
+      ss.planet[i].chord.fit = 1         
+      ss.planet[i].chord.derive = 1
    endif
 
    ;; we can marginalize over these parameters 
@@ -2795,7 +2836,10 @@ for i=0, nplanets-1 do begin
    endif
 
    ;; if a secondary is not required, then te may be undefined
-   if ~ss.requiresecondary[i] then ss.planet[i].te.derive = 0B
+   if ~ss.requiresecondary[i] then begin
+      ss.planet[i].te.derive = 0B
+      ss.planet[i].te0.derive = 0B
+   endif
    
 endfor
 
@@ -2879,6 +2923,7 @@ if ntran gt 0 then begin
 
    if ~keyword_set(silent) then printandlog, 'The index for each transit is',logname
    ss.transit[*].transitptrs = ptrarr(ntran,/allocate_heap)
+
    for i=0, ntran-1 do begin
       if ~keyword_set(silent) then printandlog, string(i,tranfiles[i],format='(i2,x,a)'),logname
       *(ss.transit[i].transitptrs) = readtran(tranfiles[i], detrendpar=detrend, nplanets=nplanets,skipallowed=noclaret[i])
@@ -2907,7 +2952,7 @@ if ntran gt 0 then begin
       if total(seddeblend[i,*]) then begin
          dilutebandndx = [dilutebandndx,ss.transit.bandndx]
          ss.transit[i].dilute.fit = 1B
-         ss.transit[i].dilute.derive = 1B
+         ss.transit[i].dilute.derive = 1B         
       endif
 
       if fitdilute[i] then begin
@@ -3257,7 +3302,7 @@ while not eof(lun) do begin
       endif
    endif
 
-   if parameter.userchanged and (finite(parameter.priorwidth) or finite(parameter.lowerbound) or finite(parameter.upperbound)) then begin
+   if parameter.userchanged and (finite(parameter.priorwidth) or finite(parameter.lowerbound) or finite(parameter.upperbound)) and ~keyword_set(silent) then begin
       printandlog, 'WARNING: ' + prior.name + ' already set. Overwriting', logname
    end
 
@@ -3466,7 +3511,7 @@ if n_elements(ss.star[0].mstar.value) eq 1 then begin
 
    ;; derive all step parameters
    badstart = pars2step(ss)
-   if badstart then begin
+   if badstart ne 0 then begin
       printandlog, 'ERROR: The isochrones are not applicable here; refine your priors.', logname
       return, badstart
    endif
@@ -3500,6 +3545,31 @@ if n_elements(chi2func) eq 1 then junk = call_function(chi2func, /loadss, ss0=ss
 if (ss.mistsedfile ne '' or ss.fluxfile ne '') and $
    (nastrom eq 0 and ~finite(ss.star[0].parallax.priorwidth)) then  begin
    printandlog, 'WARNING: Fitting an SED without providing parallax information will essentially determine a photometric parallax.', logname
+endif
+
+;; initialize the dilution parameters
+if n_elements(nvalues) eq 0 then begin
+   if (*ss.dilutebandndx)[0] ne -1 then begin
+      sedstarndx = ss.dilutestarndx
+      bandndx = *ss.dilutebandndx
+      starflux = deblend(ss.star[sedstarndx].teff.value, ss.star[sedstarndx].logg.value,$
+                         ss.star[sedstarndx].feh.value, ss.star[sedstarndx].av.value, $
+                         ss.star[sedstarndx].distance.value, $
+                         ss.star[sedstarndx].lstar.value, ss.band[bandndx].name)
+   endif
+   for j=0L, ss.ntran-1 do begin
+      if ss.fitdilute[j] and ~ss.transit[j].dilute.userchanged then begin
+         matchstar = where(ss.seddeblend[j,*])
+         matchband = (where(*ss.dilutebandndx eq ss.transit[j].bandndx))[0]
+         planetndx = ss.transit[j].pndx
+         sedstarndx = ss.planet[planetndx].starndx
+         ;; see FITDILUTE documentation in exofastv2.pro
+         F1 = starflux[matchband,sedstarndx]
+         F2 = total(starflux[matchband,matchstar]) - F1
+         X = F2/F1
+         ss.transit[j].dilute.value = X/(X+1)
+      endif
+   endfor
 endif
 
 ss.ndata += 3*total(ss.mist)
