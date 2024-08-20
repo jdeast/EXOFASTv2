@@ -1,19 +1,22 @@
-;; this trims the MIST EEP tracks (not included) down to the essentials required by
-;; EXOFASTv2 in order to load them faster and take less space. This
-;; should only need to be run when updating the MIST tracks (and
-;; should probably only be run by JDE -- if there are new MIST tracks
-;; you'd like to use, please let me know.
-;; NOTE: the tracks referenced here fix a few problems with the public
-;; tracks as of 2018/02/07
+;; this trims the MIST EEP tracks (see download_mist) down to the
+;; essentials required by EXOFASTv2 in order to load them faster and
+;; take less space. This should only need to be run when updating the
+;; MIST tracks (and should probably only be run by JDE -- if there are
+;; new MIST tracks you'd like to use, please let me know.  NOTE: the
+;; tracks referenced here fix a few problems with the public tracks as
+;; of 2018/02/07
 
 pro trimtracks, v1=v1, mass_evolution=mass_evolution
 
 ;; prioritize files more likely to be used first
-;;files = file_search('MIST_v1.1_tracks/feh_??.??*vvcrit0.?/eeps/?????M.track.eep', count=nfiles)
-files = file_search(['MIST_v1.2_tracks/MIST_v1.2_feh_p?.??*vvcrit0.0_EEPS/?????M.track.eep',$
-                     'MIST_v1.2_tracks/MIST_v1.2_feh_m?.??*vvcrit0.0_EEPS/?????M.track.eep',$
-                     'MIST_v1.2_tracks/MIST_v1.2_feh_??.??*vvcrit0.4_EEPS/?????M.track.eep'],count=nfiles)
-
+if keyword_set(v1) then begin
+   files = file_search('MIST_v1.1_tracks/feh_??.??*vvcrit0.?/eeps/?????M.track.eep', count=nfiles)
+endif else begin
+   files = file_search(['MIST_v1.2_tracks/MIST_v1.2_feh_p?.??*vvcrit0.0_EEPS/?????M.track.eep',$
+                        'MIST_v1.2_tracks/MIST_v1.2_feh_m?.??*vvcrit0.0_EEPS/?????M.track.eep',$
+                        'MIST_v1.2_tracks/MIST_v1.2_feh_??.??*vvcrit0.4_EEPS/?????M.track.eep'],count=nfiles)
+endelse
+   
 for i=0, nfiles-1 do begin
 
    filename=files[i] + '.idl'
