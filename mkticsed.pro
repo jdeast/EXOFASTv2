@@ -82,14 +82,39 @@ end
 ;  2023/02 -- Documented.
 ;-
 
-pro mkticsed, ticid, priorfile=priorfile, sedfile=sedfile, gaiaspfile=gaiaspfile, france=france, ra=ra, dec=dec, $
-              apass=apass, galax=galex, ucac=ucac, merm=merm, stromgren=stromgren, kepler=kepler, tycho=tycho,dist=dist, logname=logname, outpath=outpath
+pro mkticsed, ticid, priorfile=priorfile, sedfile=sedfile, $
+              gaiaspfile=gaiaspfile, france=france, ra=ra, dec=dec, $
+              apass=apass, galax=galex, ucac=ucac, merm=merm, $
+              stromgren=stromgren, kepler=kepler, $
+              tycho=tycho,dist=dist, logname=logname, outpath=outpath
 
-if n_elements(outpath) eq 0 then outpath=''
-  
-;if !version.os_family eq 'Windows' then $
-;   message,'This program relies on queryvizier, which is not supported in Windows'
+;; observation epoch for catalog matching
+gaiadr3_epoch = 2016.0d0
+gaiadr2_epoch = 2015.5d0
+gaiadr1_epoch = 2015.0d0
+tic82_epoch   = 2015.5d0 ;; based on Gaia DR2
+twomass_epoch = 2000.0d0 ;; observed from 1997-2001
+wise_epoch    = 2015.0d0 ;; observed from 2009-2024
 
+target = create_struct('mstar',!values.d_nan,$
+                       'rstar',!values.d_nan,$
+                       'teff',!values.d_nan,$
+                       'feh',!values.d_nan,$
+                       'parallax',!values.d_nan,$
+                       'ra',!values.d_nan,$
+                       'dec',!values.d_nan,$
+                       'G',!values.d_nan,$
+                       'bp',!values.d_nan,$
+                       'rp',!values.d_nan,$
+                       'J2M',!values.d_nan,$
+                       'H2M',!values.d_nan,$
+                       'K2M',!values.d_nan,$
+                       'W1',!values.d_nan,$
+                       'W2',!values.d_nan,$
+                       'W3',!values.d_nan,$
+                       'W4',!values.d_nan)
+
+if n_elements(outpath) eq 0 then outpath='./'
 !except=0
 
 ;; for use without a license
@@ -143,9 +168,9 @@ endif
 
 if n_elements(ticid) eq 0 then message, 'TICID is required'
 ticid = strtrim(ticid,2) ;; allow long/int TIC IDs
-if n_elements(priorfile) eq 0 then priorfile = outpath + path_sep() + ticid + '.priors'
-if n_elements(sedfile) eq 0 then sedfile = outpath + path_sep() + ticid + '.sed'
-if n_elements(gaiaspfile) eq 0 then gaiaspfile = outpath + path_sep() + ticid + '.Gaia.sed'
+if n_elements(priorfile) eq 0 then priorfile = filepath(ticid + '.priors',root_dir=outpath)
+if n_elements(sedfile) eq 0 then sedfile = filepath(ticid + '.sed', root_dir=outpath)
+if n_elements(gaiaspfile) eq 0 then gaiaspfile = filepath(ticid + '.Gaia.sed', root_dir=outpath)
 if n_elements(dist) eq 0 then dist = 120d0
 ;dist = 120d0
 galdist=dist
@@ -267,6 +292,9 @@ qgaia=Exofast_Queryvizier('I/345/gaia2',star,dist/60.,/silent,cfa=cfa,/all)
 dr2str = ''
 if (size(qgaia))[2] eq 8 then begin
    match = (where(qgaia.source eq gaiaid))[0]
+
+;   sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qgaia.ra_icrs*!dpi/180d0, qgaia.de_icrs*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
+
    if match ne -1 then begin
       qgaia = qgaia[match]
       
@@ -286,6 +314,7 @@ if (size(qgaia))[2] eq 8 then begin
          if corrected_plx gt 0d0 then begin
             dr2str = string(corrected_plx, sqrt((k*qgaia.e_plx)^2 + sigma_s^2), format='("parallax",x,f0.5,x,f0.5)')
             printf, priorlun, '#' + dr2str
+            target.parallax = corrected_plx 
          endif else begin
             printf, priorlun, '# WARNING: Negative parallax is not allowed. This is the corrected (but disallowed) parallax'
             printf, priorlun, corrected_plx, sqrt((k*qgaia.e_plx)^2 + sigma_s^2), format='("#parallax",x,f0.5,x,f0.5)'
@@ -310,8 +339,20 @@ endif
 ;qgaia3=Exofast_Queryvizier('I/350/gaiaedr3',star,dist/60.,/silent,cfa=cfa,/all)
 ;; DR3
 qgaia3=Exofast_Queryvizier('I/355/gaiadr3',star,dist/60.,/silent,cfa=cfa,/all)
-if (size(qgaia3))[2] eq 8 then begin
+if (size(qgaia3))[2] eq 8 then begin  
+
    match = (where(qgaia3.source eq gaiaid))[0]
+
+   ;; TICv8.2 didn't match. Can I do better?
+   if match eq -1 then begin
+      sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qgaia3.ra_icrs*!dpi/180d0, qgaia3.de_icrs*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
+      minsep = min(sep,match)
+      if minsep gt 1d0 then match = -1 ;; motion between DR2 (TICv8.2) and DR3 should be small (epoch 2015.5 to 2016.0)
+      if match ne -1 then begin
+         printf, lun, "# TICv8.2 didn't match DR3. Using star at minimum separation (" + strtrim(minsep,2) + '")'
+      endif
+   endif
+
    if match ne -1 then begin
       qgaia3 = qgaia3[match]
 
@@ -333,6 +374,7 @@ if (size(qgaia3))[2] eq 8 then begin
 ;            uplx = 0.03d0
 ;         endif else uplx = qgaai3.e_plx
 
+         ;; add 0.01 mas error in quadrature to account for systematics
          uplx = sqrt(qgaia3.e_plx^2 + 0.01d0^2)
 
          ;; is it within range of the Lindegren+ 2021 prescription?
@@ -343,25 +385,38 @@ if (size(qgaia3))[2] eq 8 then begin
             printf, priorlun, "# NOTE: the Gaia DR3 parallax (" + strtrim(qgaia3.plx,2) + ") has been corrected by subtracting " + strtrim(zpt,2) + " mas as prescribed in Lindegren+ 2021"
             printf, priorlun, "# NOTE: the Gaia DR3 parallax uncertainty (" + strtrim(qgaia3.e_plx,2) + ") has been added in quadrature with 0.01 to account for remaining systematic residuals"
             printf, priorlun, qgaia3.plx-zpt, uplx, format='("parallax",x,f0.5,x,f0.5)'            
+            target.parallax = qgaia3.plx-zpt
+            printf, priorlun, 1d3/qgaia3.plx, format='("distance",x,f0.5)'
          endif else begin
             printf, priorlun, "# NOTE: the Gaia DR3 parallax could not be corrected and is raw from the catalog"
             printf, priorlun, qgaia3.plx, uplx, format='("parallax",x,f0.5,x,f0.5)'
+            target.parallax = qgaia3.plx
+            printf, priorlun, 1d3/qgaia3.plx, format='("distance",x,f0.5)'
          endelse
       endif else if dr2str ne '' then begin
          printf, priorlun, "# DR3 parallax unavailable. Using DR2 parallax"
          printf, priorlun, dr2str
+         printf, priorlun, 1d3/corrected_plx, format='("distance",x,f0.5)'
       endif
 
       if qgaia3.gmag gt -9 and finite(qgaia3.e_gmag) and (qgaia3.e_gmag lt 1d0)  then printf, lun,'Gaia_G_EDR3',qgaia3.gmag,max([0.02d,qgaia3.e_gmag]),qgaia3.e_gmag, format=fmt
       if qgaia3.bpmag gt -9 and finite(qgaia3.e_bpmag) and (qgaia3.e_bpmag lt 1d0) then printf, lun,'Gaia_BP_EDR3',qgaia3.bpmag,max([0.02d,qgaia3.e_bpmag]),qgaia3.e_bpmag, format=fmt
       if qgaia3.rpmag gt -9 and finite(qgaia3.e_rpmag) and (qgaia3.e_rpmag lt 1d0) then printf, lun,'Gaia_RP_EDR3',qgaia3.rpmag,max([0.02d,qgaia3.e_rpmag]),qgaia3.e_rpmag, format=fmt      
+
+      ;; populate for 
+      if qgaia3.gmag gt -9 and finite(qgaia3.e_gmag) and (qgaia3.e_gmag lt 1d0) then target.G = qgaia3.gmag
+      if qgaia3.bpmag gt -9 and finite(qgaia3.e_bpmag) and (qgaia3.e_bpmag lt 1d0) then target.bp = qgaia3.bpmag
+      if qgaia3.rpmag gt -9 and finite(qgaia3.e_rpmag) and (qgaia3.e_rpmag lt 1d0) then target.rp = qgaia3.rpmag
+
    endif else if dr2str ne '' then begin
       printf, priorlun, "# DR3 parallax unavailable. Using DR2 parallax"
       printf, priorlun, dr2str
-   endif
+      printf, priorlun, 1d3/corrected_plx, format='("distance",x,f0.5)'
+   endif      
 endif else if dr2str ne '' then begin
    printf, priorlun, "# DR3 parallax unavailable. Using DR2 parallax"
    printf, priorlun, dr2str
+   printf, priorlun, 1d3/corrected_plx, format='("distance",x,f0.5)'
 endif
 
 ;; Gaia spectrophotometry
@@ -385,6 +440,18 @@ tmassid = qtic._2mass
 q2mass=Exofast_Queryvizier('II/246/out',star,dist/60.,/silent,cfa=cfa)
 if (size(q2mass))[2] eq 8 then begin
    match = (where(q2mass._2mass eq tmassid))[0]
+   nmatch=1
+
+   ;; TICv8.2 didn't match. Can I do better?
+   if match eq -1 then begin
+      sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,q2mass.raj2000*!dpi/180d0, q2mass.dej2000*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
+      minsep = min(sep,match)
+      if minsep gt 30d0 then match = -1 ;; motion between TICv8.2 and 2MASS could be large (epoch 1997 to 2015.5)
+      if match ne -1 then begin
+         printf, lun, "# TICv8.2 didn't match 2MASS. Using star at minimum separation (" + strtrim(minsep,2) + '")'
+      endif
+   endif
+   
    if match ne -1 then begin
       q2mass = q2mass[match]
       if q2mass.Jmag gt -9 and (q2mass.e_Jmag lt 1d0) then printf, lun,'J2M',q2mass.Jmag,max([0.02d,q2mass.e_Jmag]),q2mass.e_Jmag, format=fmt
@@ -394,7 +461,12 @@ if (size(q2mass))[2] eq 8 then begin
          ;; include the 
          printf, priorlun,'# Apparent 2MASS K magnitude for the Mann relation'
          printf, priorlun,'appks',q2mass.Kmag,max([0.02d,q2mass.e_Kmag]), format='(a5,x,f9.6,x,f0.6)'
+         target.K2M = q2mass.Kmag
       endif
+
+      if q2mass.Jmag gt -9 and (q2mass.e_Jmag lt 1d0) then target.J2M = q2mass.Jmag
+      if q2mass.Hmag gt -9 and (q2mass.e_Hmag lt 1d0) then target.J2M = q2mass.Hmag
+           
    endif
 endif
 
@@ -403,25 +475,29 @@ wiseid = qtic.wisea
 qwise=Exofast_Queryvizier('II/328/allwise',star,dist/60.,/silent,cfa=cfa)
 if (size(qwise))[2] eq 8 then begin
    match = (where(qwise.allwise eq wiseid))[0]
+
+   ;; can I find a match where TICv8.2 failed?
+   if match eq -1 then begin
+      mindmag = min(abs(q2mass.Kmag-qwise.w1mag),match)
+      sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qwise.raj2000*!dpi/180d0, qwise.dej2000*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
+      if mindmag gt 0.5 or sep[match] gt 15d0 then match = -1 ;; motion between TICv8.2 and WISE should be ~small? (epoch 2009-2024 to 2015.5)
+      if match ne -1 then begin
+         printf, lun, "# TICv8.2 didn't match WISE. Using star at minimum separation (" + strtrim(sep[match],2) + '")'
+      endif
+   endif
+   
    if match ne -1 then begin
       qwise = qwise[match]
       if qwise.w1mag gt -9 and finite(qwise.e_w1mag) and (qwise.e_w1mag lt 1d0) then printf, lun,'WISE1',qwise.w1mag,max([0.03d,qwise.e_w1mag]),qwise.e_w1mag, format=fmt
       if qwise.w2mag gt -9 and finite(qwise.e_w2mag) and (qwise.e_w2mag lt 1d0) then printf, lun,'WISE2',qwise.w2mag,max([0.03d,qwise.e_w2mag]),qwise.e_w2mag, format=fmt
       if qwise.w3mag gt -9 and finite(qwise.e_w3mag) and (qwise.e_w3mag lt 1d0) then printf, lun,'WISE3',qwise.w3mag,max([0.03d,qwise.e_w3mag]),qwise.e_w3mag, format=fmt
       if qwise.w4mag gt -9 and finite(qwise.e_w4mag) and (qwise.e_w4mag lt 1d0) then printf, lun,'WISE4',qwise.w4mag,max([0.10d,qwise.e_w4mag]),qwise.e_w4mag, format=fmt
-   endif else begin
-      printandlog, 'No match in WISE by ID in TICv8.2', logname
-      mindmag = min(abs(q2mass.Kmag-qwise.w1mag),match)
-      sep = angsep(qtic.raj2000*!dpi/180d0,qtic.dej2000*!dpi/180d0,qwise.raj2000*!dpi/180d0, qwise.dej2000*!dpi/180d0)*180d0/!dpi*3600d0 ;; arcsec
-      if mindmag lt 0.5 and sep[match] lt 30d0 then begin
-         qwise = qwise[match]
-         printf, lun, '# No match in WISE by ID in TICv8.2, matched by K-WISE1 mag (' + strtrim(mindmag,2) + ') and separation (' + strtrim(sep[match],2) + '")'
-         if qwise.w1mag gt -9 and finite(qwise.e_w1mag) and (qwise.e_w1mag lt 1d0) then printf, lun,'WISE1',qwise.w1mag,max([0.03d,qwise.e_w1mag]),qwise.e_w1mag, format=fmt
-         if qwise.w2mag gt -9 and finite(qwise.e_w2mag) and (qwise.e_w2mag lt 1d0) then printf, lun,'WISE2',qwise.w2mag,max([0.03d,qwise.e_w2mag]),qwise.e_w2mag, format=fmt
-         if qwise.w3mag gt -9 and finite(qwise.e_w3mag) and (qwise.e_w3mag lt 1d0) then printf, lun,'WISE3',qwise.w3mag,max([0.03d,qwise.e_w3mag]),qwise.e_w3mag, format=fmt
-         if qwise.w4mag gt -9 and finite(qwise.e_w4mag) and (qwise.e_w4mag lt 1d0) then printf, lun,'WISE4',qwise.w4mag,max([0.10d,qwise.e_w4mag]),qwise.e_w4mag, format=fmt
-      endif
-   endelse
+
+      if qwise.w1mag gt -9 and finite(qwise.e_w1mag) and (qwise.e_w1mag lt 1d0) then target.W1 = qwise.w1mag
+      if qwise.w2mag gt -9 and finite(qwise.e_w2mag) and (qwise.e_w2mag lt 1d0) then target.W2 = qwise.w2mag
+      if qwise.w3mag gt -9 and finite(qwise.e_w3mag) and (qwise.e_w3mag lt 1d0) then target.W3 = qwise.w3mag
+      if qwise.w4mag gt -9 and finite(qwise.e_w4mag) and (qwise.e_w4mag lt 1d0) then target.W4 = qwise.w4mag
+   endif
 endif
 
 ;; use the Tycho ID to query the Stromgren catalog to get a metalicity prior
@@ -443,10 +519,10 @@ if ~finite(feh) or ~finite(ufeh) then begin
             printf, lun, '# Stromgren photometry, Paunzen, 2015'
             printf, lun, '# http://adsabs.harvard.edu/abs/2015A%26A...580A..23P'
             
-            if (ubvymags(0) gt -9) and (ubvymags(1) lt 1d0) then printf, lun,'uStr',ubvymags(0),max([0.02d,ubvymags(1)]), format=fmt
-            if (ubvymags(2) gt -9) and (ubvymags(3) lt 1d0) then printf, lun,'vStr',ubvymags(2),max([0.02d,ubvymags(3)]), format=fmt
-            if (ubvymags(4) gt -9) and (ubvymags(5) lt 1d0) then printf, lun,'bStr',ubvymags(4),max([0.02d,ubvymags(5)]), format=fmt
-            if (ubvymags(6) gt -9) and (ubvymags(7) lt 1d0) then printf, lun,'yStr',ubvymags(6),max([0.02d,ubvymags(7)]), format=fmt
+            if (ubvymags(0) gt -9) and (ubvymags(1) lt 1d0) then printf, lun,'uStr',ubvymags(0),max([0.02d,ubvymags(1)]),ubvymags(1), format=fmt
+            if (ubvymags(2) gt -9) and (ubvymags(3) lt 1d0) then printf, lun,'vStr',ubvymags(2),max([0.02d,ubvymags(3)]),ubvymags(3), format=fmt
+            if (ubvymags(4) gt -9) and (ubvymags(5) lt 1d0) then printf, lun,'bStr',ubvymags(4),max([0.02d,ubvymags(5)]),ubvymags(5), format=fmt
+            if (ubvymags(6) gt -9) and (ubvymags(7) lt 1d0) then printf, lun,'yStr',ubvymags(6),max([0.02d,ubvymags(7)]),ubvymags(7), format=fmt
          endif
          
          b_y = qpaunzen15.b_y
@@ -594,10 +670,10 @@ if long(tag_exist(qpaunzen15,'vmag',/quiet)) ne 0L then begin
    printf, lun, '# Matching is done by nearest neighbor with ~10% failure rate'
    if keyword_set(stromgren) then comment = '' else comment = '#        '
 
-   if ubvymags(0) gt -9 then printf, lun,comment+'uStr',ubvymags(0),max([0.02d,ubvymags(1)]), format=fmt
-   if ubvymags(2) gt -9 then printf, lun,comment+'vStr',ubvymags(2),max([0.02d,ubvymags(3)]), format=fmt
-   if ubvymags(4) gt -9 then printf, lun,comment+'bStr',ubvymags(4),max([0.02d,ubvymags(5)]), format=fmt
-   if ubvymags(6) gt -9 then printf, lun,comment+'yStr',ubvymags(6),max([0.02d,ubvymags(7)]), format=fmt
+   if ubvymags(0) gt -9 then printf, lun,comment+'uStr',ubvymags(0),max([0.02d,ubvymags(1)]), ubvymags(1), format=fmt
+   if ubvymags(2) gt -9 then printf, lun,comment+'vStr',ubvymags(2),max([0.02d,ubvymags(3)]), ubvymags(3), format=fmt
+   if ubvymags(4) gt -9 then printf, lun,comment+'bStr',ubvymags(4),max([0.02d,ubvymags(5)]), ubvymags(5), format=fmt
+   if ubvymags(6) gt -9 then printf, lun,comment+'yStr',ubvymags(6),max([0.02d,ubvymags(7)]), ubvymags(7), format=fmt
 endif else qpaunzen15={vmag:-99.}
 
 ; get Mermilliod 1991 UBV ;; by default skip (Gaia better)
@@ -618,16 +694,21 @@ if long(tag_exist(qmermilliod91,'vmag',/quiet)) ne 0L then begin
    if qmermilliod91.u_b+qmermilliod91.b_v+qmermilliod91.vmag gt -9 and $
       finite(qmermilliod91.e_u_b) and finite(qmermilliod91.e_b_v) and $
       finite(qmermilliod91.e_vmag) then begin
-      printf, lun, comment+'U',qmermilliod91.u_b+qmermilliod91.b_v+qmermilliod91.vmag,max([0.02d,sqrt(qmermilliod91.e_u_b^2+qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2)]), format=fmt
+      printf, lun, comment+'U',qmermilliod91.u_b+qmermilliod91.b_v+qmermilliod91.vmag,$
+              max([0.02d,sqrt(qmermilliod91.e_u_b^2+qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2)]),$
+              sqrt(qmermilliod91.e_u_b^2+qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2), format=fmt
    endif
    
    if qmermilliod91.b_v+qmermilliod91.vmag gt -9 and $
       finite(qmermilliod91.e_b_v) and $
       finite(qmermilliod91.e_vmag) then begin
-      printf, lun, comment+'B',qmermilliod91.b_v+qmermilliod91.vmag,max([0.02d,sqrt(qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2)]), format=fmt
+      printf, lun, comment+'B',qmermilliod91.b_v+qmermilliod91.vmag,$
+              max([0.02d,sqrt(qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2)]),$
+              sqrt(qmermilliod91.e_b_v^2+qmermilliod91.e_vmag^2), format=fmt
    endif
    if qmermilliod91.vmag gt -9 and finite(qmermilliod91.e_vmag) then begin
-      printf, lun, comment+'V',qmermilliod91.vmag,max([0.02d,qmermilliod91.e_vmag]), format=fmt
+      printf, lun, comment+'V',qmermilliod91.vmag,$
+              max([0.02d,qmermilliod91.e_vmag]), qmermilliod91.e_vmag, format=fmt
    endif
 endif else qmermilliod91={vmag:-99.}
 
@@ -654,6 +735,62 @@ if long(tag_exist(qkis,'KIS',/quiet)) ne 0L then begin
    if qkis.rmag gt -9 and finite(qkis.e_rmag) then printf, lun,comment+'rKIS',qkis.rmag,max([0.02d,qkis.e_rmag]),qkis.e_rmag, format=fmt
    if qkis.imag gt -9 and finite(qkis.e_imag) then printf, lun,comment+'iKIS',qkis.imag,max([0.02d,qkis.e_imag]),qkis.e_imag, format=fmt
 endif else qkis={umag:-99.,gmag:-99.,rmag:-99.,imag:-99.}
+
+if ~finite(qtic.mass) or ~finite(qtic.rad) or ~finite(qtic.teff) or ~finite(target.parallax) then begin
+   ;; values not in TICv8.2. compute based on mamajek's table
+   mamajek = read_mamajek()
+
+   gmrp = target.g-target.rp
+   bpmrp = target.bp-target.rp
+   hmk = target.h2m-target.k2m
+   jmh = target.j2m-target.h2m
+   ksmw1 = target.k2m-target.w1  
+   w1mw2 = target.w1-target.w2
+   w1mw3 = target.w1-target.w3
+   w1mw4 = target.w1-target.w4
+
+   diff = !values.d_nan
+   if ~finite(diff) and finite(gmrp) then diff = min(abs(mamajek.gmrp-gmrp),ndx)
+   if ~finite(diff) and finite(bpmrp) then diff = min(abs(mamajek.bpmrp-bpmrp),ndx)
+   if ~finite(diff) and finite(jmh) then diff = min(abs(mamajek.jmh-jmh),ndx)
+   if ~finite(diff) and finite(hmk) then diff = min(abs(mamajek.hmk-hmk),ndx)
+   if ~finite(diff) and finite(ksmw1) then diff = min(abs(mamajek.ksmw1-ksmw1),ndx)
+   if ~finite(diff) and finite(w1mw2) then diff = min(abs(mamajek.w1mw2-w1mw2),ndx)
+   if ~finite(diff) and finite(w1mw3) then diff = min(abs(mamajek.w1mw3-w1mw3),ndx)
+   if ~finite(diff) and finite(w1mw4) then diff = min(abs(mamajek.w1mw4-w1mw4),ndx)
+
+   if finite(diff) then begin
+      mstar = mamajek.mstar[ndx]
+      rstar = mamajek.rstar[ndx]
+      teff = mamajek.teff[ndx]
+         
+      printf, priorlun, '#### Estimating stellar properties from colors via Pecaut & Mamajek (2013) #####'
+
+      if ~finite(qtic.mass) or ~finite(qtic.rad) or ~finite(qtic.teff) then begin
+         if finite(mstar) and finite(rstar) and finite(teff) then begin
+            printf, priorlun, mstar, format='("mstar",x,f0.2)'
+            printf, priorlun, rstar, format='("rstar",x,f0.3)'
+            printf, priorlun, teff, format='("teff",x,i5)'
+         endif
+      endif
+
+      if ~finite(target.parallax) then begin
+         magdiff = target.k2m - mamajek.mks[ndx]
+         if ~finite(magdiff) then magdiff = target.j2m-mamajek.mj[ndx]
+         if ~finite(magdiff) then magdiff = target.mg-mamajek.mg[ndx]
+         
+         if finite(magdiff) then begin
+            distance = 10^((magdiff+5d0)/5d0)
+            parallax = 1d3/distance         
+            printf, priorlun, parallax,format='("parallax",x,f0.3)'
+            printf, priorlun, distance,format='("distance",x,f0.3)'
+         endif
+      endif
+      printf, priorlun, '#################################################################'
+   endif
+
+endif
+
 
 
 
