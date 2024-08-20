@@ -102,7 +102,7 @@ for i=0, ss.nstars-1 do begin
       minchi2 = min(chi2,ndx)
       if ~finite(minchi2) then begin
          printandlog, 'No EEP between 0 and 808 produces a physical star. Adjust starting stellar parameters', ss.logname
-         stop
+         return, 8
       endif
       ss.star[i].eep.value = eeps[ndx]
       if ~ss.star[i].age.userchanged then ss.star[i].age.value = ages[ndx]
@@ -145,7 +145,7 @@ for i=0, ss.nplanets-1 do begin
       ss.planet[i].period.value = 10^ss.planet[i].logp.value
    endif else begin
       printandlog, 'You must set the starting value for the period', ss.logname
-      stop
+      return, 16
    endelse
 
    ;; how did the user seed e & omega?
@@ -232,12 +232,12 @@ for i=0, ss.nplanets-1 do begin
    ;; error checking on e/omega
    if ss.planet[i].e.value ge 1d0 or ss.planet[i].e.value lt 0d0 or ~finite(ss.planet[i].e.value) then begin
       printandlog, 'The starting value for eccentricity_' + strtrim(i,2) + ' is not physical. If you are seeing this with an automatically generated prior file after updating EXOFASTv2, delete the starting points for sign, vcve, lsinw, lcosw in the prior file and use the median e, omegadeg (from the previous .tex file) instead.', ss.logname
-      stop
+      return, 10
    endif
 
    if ~finite(ss.planet[i].omega.value) then begin
       printandlog, 'The starting value for omega_' + strtrim(i,2) + ' is not physical. If you are seeing this with an automatically generated prior file after updating EXOFASTv2, delete the the starting points for sign, vcve, lsinw, lcosw in the prior file and use the median e, omegadeg (from the previous .tex file) instead.', ss.logname
-      stop
+      return, 10
    endif
 
    ;; translate from e/omega to various e/omega parameterizations
@@ -258,7 +258,7 @@ for i=0, ss.nplanets-1 do begin
    else if abs(ss.planet[i].e.value - e2) lt 1d-8 then ss.planet[i].sign.value = 1.5 $
    else begin
       printandlog, 'ERROR translating starting e and omega to parameterization', ss.logname
-      stop
+      return, 10
    endelse
 
    if ~ss.planet[i].lsinw.userchanged and ~ss.planet[i].lcosw.userchanged then begin
