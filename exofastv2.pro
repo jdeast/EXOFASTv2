@@ -386,6 +386,9 @@
 ;               http://adsabs.harvard.edu/abs/2016ApJS..222....8D
 ;               http://adsabs.harvard.edu/abs/2016ApJ...823..102C
 ;
+;  V1_1       - Use v1.1 of the MIST models. Default is v1.2. MASSLOSS
+;               requires v1.2.
+;
 ;  PARSEC     - An NSTARS boolean array specifying to use the PARSEC
 ;               evolutionary tracks. This should
 ;               be accompanied by the NOMIST keyword (but is not
@@ -1209,7 +1212,7 @@ pro exofastv2, priorfile=priorfile, $
                fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
                fehsedfloor=fehsedfloor, oned=oned,$
                ;; evolutionary model inputs
-               yy=yy, nomist=nomist, parsec=parsec, $
+               yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1,$
                torres=torres, mannrad=mannrad,mannmass=mannmass, $
                mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
                massloss=massloss,massemfloor=massemfloor,$
@@ -1295,7 +1298,7 @@ if license eq 'vm' or license eq 'runtime' then begin
              sedfile=sedfile,specphotpath=specphotpath,$
              fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor, $
              fehsedfloor=fehsedfloor, oned=oned,$
-             yy=yy, nomist=nomist, parsec=parsec, $
+             yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1,$
              torres=torres, mannrad=mannrad, mannmass=mannmass, $
              mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
              massloss=massloss,massemfloor=massemfloor,$
@@ -1417,7 +1420,7 @@ ss = mkss(priorfile=priorfile, $
           fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
           fehsedfloor=fehsedfloor, oned=oned,$
           ;; evolutionary model inputs
-          yy=yy, nomist=nomist, parsec=parsec, $
+          yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1, $
           torres=torres, mannrad=mannrad, mannmass=mannmass,$
           mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
           massloss=massloss,massemfloor=massemfloor,$
@@ -1587,11 +1590,16 @@ printandlog, 'It should only be compared against the loglike of the same model w
 
 ;; initialize the threads
 if nthreads gt 1 then begin
+   t0 = systime(/seconds)
    printandlog, 'Initializing ' + strtrim(nthreads,2) + ' threads', logname
 
    ;; load the stellar structure into the common block for each thread
    ;; (can't pass structures between threads, so we have to create it in each thread)
-   thread_array = replicate(create_struct('obridge',obj_new("IDL_IDLBridge", output=''),$
+   quiet = !quiet
+   !quiet = 1
+   dlm_load, 'idl_idlbridge'
+   !quiet = quiet
+   thread_array = replicate(create_struct('obridge',obj_new("IDL_IDLBridge", output=!null),$
                                           'j',-1L, 'm',-1L, 'k', -1L, $
                                           'newpars',dblarr(nfit),'status',0B, 'fac', 1d0,$
                                           'start', systime(/seconds)),nthreads)
@@ -1601,7 +1609,7 @@ if nthreads gt 1 then begin
 
    for i=0L, nthreads-1 do begin
       ;; replicate copies the IDLBridge by reference, not by value!! reinitialize here
-      thread_array[i].obridge = obj_new("IDL_IDLBridge", output='')
+      thread_array[i].obridge = obj_new("IDL_IDLBridge", output=!null)
       
       ;; can't share a structure directly with a thread
       ;; must share components and create the structure within the thread
@@ -1641,7 +1649,6 @@ if nthreads gt 1 then begin
          varname = entries[0]
          junk = execute("thread_array[i].obridge->setvar,'" + varname + "'," + varname)
       endfor
-
       ;; disable NaN warnings inside each thread
       thread_array[i].obridge->setvar,'!except',0
 
@@ -1667,7 +1674,7 @@ if nthreads gt 1 then begin
          'noavprior=noavprior,'+$
          'fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,'+$
          'fehsedfloor=fehsedfloor, oned=oned,'+$
-         'yy=yy, nomist=nomist, parsec=parsec,'+ $
+         'yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1,'+ $
          'torres=torres, mannrad=mannrad, mannmass=mannmass,'+$
          'mannsynrad=mannsynrad, mannsynmass=mannsynmass,'+$
          'massloss=massloss,massemfloor=massemfloor,'+$
@@ -1701,8 +1708,9 @@ if nthreads gt 1 then begin
          '/silent,'+$
          'chi2func=chi2func,'+$
          'logname=logname, badstart=badstart)'
-
    endfor
+   printandlog, "Initializing threads completed in " + string(systime(/seconds)-t0,format='(f0.1)') + ' seconds', logname
+
 endif
 
 ;; do the MCMC fit
@@ -1783,7 +1791,7 @@ mcmcss = mkss(priorfile=priorfile, $
               fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
               fehsedfloor=fehsedfloor, oned=oned,$
               ;; evolutionary model inputs
-              yy=yy, nomist=nomist, parsec=parsec, $
+              yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1, $
               torres=torres, mannrad=mannrad, mannmass=mannmass,$
               mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
               massloss=massloss,massemfloor=massemfloor,$
