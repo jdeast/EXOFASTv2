@@ -46,7 +46,7 @@ function mkss, priorfile=priorfile, $
                fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
                fehsedfloor=fehsedfloor, oned=oned,$
                ;; evolutionary model inputs
-               yy=yy0, nomist=nomist, parsec=parsec0, $
+               yy=yy0, nomist=nomist, parsec=parsec0, v1_1=v1_1, $
                torres=torres0, mannrad=mannrad0, mannmass=mannmass0,$
                mannsynrad=mannsynrad0, mannsynmass=mannsynmass0, $
                massloss=massloss,massemfloor=massemfloor,$
@@ -2455,6 +2455,7 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'mist', mist,$
                    'parsec', parsec,$
                    'yy', yy,$
+                   'v1_1',keyword_set(v1_1),$
                    'torres', torres,$
                    'mannrad', mannrad,$
                    'mannmass', mannmass,$
