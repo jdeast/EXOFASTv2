@@ -17,6 +17,9 @@ widtheff = dblarr(nlines)
 zero_point = dblarr(nlines)
 filter_curve_sum = dblarr(nlines)
 
+;; load the filter properties
+readcol, filepath('filternames2.txt', root_dir=getenv('EXOFAST_PATH'),subdir=['sed','mist']), keivannames, mistnames, claretnames, svonames, format='a,a,a,a', comment='#',/silent
+
 openr, lun, sedfile, /get_lun
 for i=0L, nlines-1 do begin
    readf, lun, line2
@@ -33,38 +36,38 @@ for i=0L, nlines-1 do begin
       errmag[i] = double(entries[2])
    endelse
 
-   ;; load the filter properties
-   readcol, filepath('filternames2.txt', root_dir=getenv('EXOFAST_PATH'),subdir=['sed','mist']), keivanname, mistname, claretname, svoname, format='a,a,a,a', comment='#',/silent
-
    idlfile = filepath(sedbands[i]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
    if not file_test(idlfile) then begin
       ;; see if they used Keivan's naming convention
-      match = where(sedbands[i] eq keivanname,nmatch)
+      match = where(keivannames eq sedbands[i],nmatch)
       if nmatch eq 1 then begin
          ;; they used Keivan's naming convention, translate
-         if svoname[match[0]] eq 'Unsupported' then begin
+         if svonames[match[0]] eq 'Unsupported' then begin
             printandlog, sedbands[i] + ' is unsupported; try using the SVO name, or add it to filternames2.txt', logname
             continue
-         endif else idlfile = filepath(svoname[match[0]]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
+         endif else idlfile = filepath(svonames[match[0]]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
       endif else begin
          ;; see if they used the MIST naming convention
-         match = where(sedbands[i] eq mistname,nmatch)
+         match = where(mistnames eq sedbands[i],nmatch)
          if nmatch eq 1 then begin
             ;; they used MIST's naming convention, translate
-            if svoname[match[0]] eq 'Unsupported' then begin
+            if svonames[match[0]] eq 'Unsupported' then begin
                printandlog, sedbands[i] + ' is unsupported; try using the SVO name, or add it to filternames2.txt', logname
                continue
-            endif else idlfile = filepath(svoname[match[0]]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
+            endif else idlfile = filepath(svonames[match[0]]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
          endif else idlfile = '' ;; no match
       endelse
    endif
 
    ;; if not recognized, download it
    if not file_test(idlfile) and keyword_set(download_new) then begin
-      underscore = strpos(sedbands[i],'_')
-      filterid = strmid(sedbands[i],0,underscore) + '/' + strmid(sedbands[i],underscore+1)
+      if nmatch eq 1 then filtername = svonames[match[0]] $
+      else filtername = sedbands[i]
+
+      underscore = strpos(filtername,'_')
+      filterid = strmid(filtername,0,underscore) + '/' + strmid(filtername,underscore+1)
       getfilter, filterid
-      idlfile = filepath(sedbands[i]+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
+      idlfile = filepath(filtername+'.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves']) 
    endif
    
    ;; if still not recognized, skip it
