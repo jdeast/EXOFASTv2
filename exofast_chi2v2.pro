@@ -813,7 +813,7 @@ for i=0L, ss.nstars-1 do begin
                                     fehfloor=ss.fehemfloor, $
                                     rstarfloor=ss.rstaremfloor, $
                                     agefloor=ss.ageemfloor, pngname=pngname,$
-                                    range=ss.emrange)
+                                    range=ss.emrange,v1_1=ss.v1_1)
       endelse
 
       ;; if there's more than one star with the same age and initfeh,
