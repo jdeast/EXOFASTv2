@@ -8,7 +8,7 @@ pro readargs, argfile, priorfile=priorfile, $
               sedfile=sedfile,specphotpath=specphotpath,$
               fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor, $
               fehsedfloor=fehsedfloor, oned=oned,$
-              yy=yy, nomist=nomist, parsec=parsec, $
+              yy=yy, nomist=nomist, parsec=parsec,v1_1=v1_1, $
               torres=torres, mannrad=mannrad, mannmass=mannmass, $
               mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
               massloss=massloss,massemfloor=massemfloor,$
@@ -194,6 +194,8 @@ while not eof(lun) do begin
             nomist = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'PARSEC' then begin
             parsec = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'V1_1' then begin
+            v1_1 = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'MANNRAD' then begin
             mannrad = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'MANNMASS' then begin
