@@ -28,17 +28,17 @@ if n_elements(flux) eq 0 or keyword_set(redo) then begin
    dlambda = 1d-3
    wavelength = dindgen(nwaves)*dlambda+0.1d ;; wavelength scale on which to interpolate
 
+   ;; read in the SED bands
+   readsedfile, sedfile, nstars, sedbands=sedbands, mag=mag,errmag=errmag,blend=blend,$
+                filter_curves=filter_curves, weff=weff, widtheff=widtheff, zero_point=zero_point, $
+                flux=flux, errflux=errflux, filter_curve_sum=filter_curve_sum, logname=logname,/download_new
+   
    ;; used to compute synthetic K-band magnitudes for the Mann relation
    idlfile = filepath('2MASS_2MASS.Ks.idl',root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
    restore, idlfile
    kfilter = filter
    kfilter_sum = total(kfilter.transmission)
    
-   ;; read in the SED bands
-   readsedfile, sedfile, nstars, sedbands=sedbands, mag=mag,errmag=errmag,blend=blend,$
-                filter_curves=filter_curves, weff=weff, widtheff=widtheff, zero_point=zero_point, $
-                flux=flux, errflux=errflux, filter_curve_sum=filter_curve_sum, logname=logname,/download_new
-
    blend0 = blend
 
    nbands=n_elements(weff)
