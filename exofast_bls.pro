@@ -92,12 +92,12 @@ if keyword_set(plot) then begin
 
     !p.multi = [0,2]
     phase = (((time - tc[ndx]) mod periods[ndx])/periods[ndx] + 1.5d0) mod 1
-    plot, phase, flux, psym=1, /ystyle
+    plot, phase, flux, psym=1, /ystyle, xtitle='Phase',ytitle='Normalized Flux'
     oplot, [0.5,0.5],[-9d9,9d9], color='0000ff'x
     oplot, [-9d9,9d9],[1,1]
     oplot, [-9d9,9d9],[1-depth[ndx],1-depth[ndx]]
 
-    plot, periods, powers;, /xlog, /xstyle
+    plot, periods, powers,xtitle='Period',ytitle='Power';, /xlog, /xstyle
     !p.multi=0
 
 endif
@@ -105,6 +105,3 @@ endif
 return, bestperiod
 
 end
-
-
-
