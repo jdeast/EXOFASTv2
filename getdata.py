@@ -80,11 +80,11 @@ if args.undeblend:
 
     if str(v['Rcont']) == '--':
         if args.verbose: print("No deblending to undo")
-        contratio = 0.0
+        og_contratio = 0.0
     else:
         if args.verbose: 
             print("Undoing deblending for " + str(v['Ncont']) + ' stars (' + str(v['Rcont']) + ')')
-        contratio = float(v['Rcont'])
+        og_contratio = float(v['Rcont'])
     file_ext = '.undeblended.dat'
 else:
     file_ext='.dat'
@@ -108,11 +108,15 @@ if len(search_results) == 0:
 unique_ids = list(set(search_results.target_name))
 
 
-# K2 has unique names (ktwoEPICID) for the same target, that's ok
+# K2 has unique names (ktwoEPICID) for the same target
+# Kepler has unique names (kplrKICID) for the same target
+# download them
 match = []
 for id in unique_ids:
     if 'ktwo' in id:
         match.append(id)
+    if 'kplr' in id:
+        match.append('KIC'+id[4:])
         
 if len(match) == 1 and len(unique_ids) <= 2:
     pass
@@ -142,10 +146,11 @@ else:
         match = np.where(search_results.mission == sector)[0]
         if len(match) == 1: to_download.append(match[0])
         if len(match) > 1:
-            # prioritize by exptime: 120, 200, 20, 600, then 1800
+            # prioritize by exptime: 120, 200, 20, (short cadence) 300, 600, then 1800 (long cadence)
             match2 = np.where(search_results[match].exptime.value == 120)[0]
             if len(match2) == 0: match2 = np.where(search_results[match].exptime.value == 200)[0]
             if len(match2) == 0: match2 = np.where(search_results[match].exptime.value == 20)[0]
+            if len(match2) == 0: match2 = np.where(search_results[match].exptime.value == 300)[0]
             if len(match2) == 0: match2 = np.where(search_results[match].exptime.value == 600)[0]
             if len(match2) == 0: match2 = np.where(search_results[match].exptime.value == 1800)[0]
             if len(match2) == 1: to_download.append(match[match2[0]])
@@ -175,18 +180,29 @@ for search_result in search_results[to_download]:
         sector = 'Q' + search_result.mission[0][-2:]
         filter = 'Kepler'
         telescope = 'Kepler'
+        if args.undeblend:
+            contratio = 0.0
+            file_ext='.dat'
+            print('WARNING: undeblending not supported for Kepler -- ignoring -u option')
     elif author == 'K2' or author == 'EVEREST' or author == 'K2SFF' or author == 'K2VARCAT':
         # Campaigns of K2 data
         bjd_offset = 2454833.0
         sector = 'C' + search_result.mission[0][-2:]
         filter = 'Kepler'
         telescope = 'Kepler'        
+        if args.undeblend:
+            contratio = 0.0
+            file_ext='.dat'
+            print('WARNING: undeblending not supported for Kepler -- ignoring -u option')
     elif author == "TESS-SPOC" or author=='QLP' or author=='SPOC':
         # TESS sectors
         bjd_offset = 2457000.0
         sector = 'S' + str(int(str(search_result.mission[0]).split()[-1])).zfill(2)
         filter = 'TESS'
         telescope = 'TESS'
+        if args.undeblend:
+            contratio = og_contratio
+            file_ext='.undeblended.dat'
     elif author=='CDIPS' or author=='TASOC':
         # they don't have flux in the same place. Or errors. Are there any cases where these LCs are better?
         print("WARNING: CDIPS and TASOC LCs are not supported (yet?)")
@@ -195,6 +211,9 @@ for search_result in search_results[to_download]:
         sector = 'S' + str(int(str(search_result.mission[0]).split()[-1])).zfill(2)
         filter = 'TESS'
         telescope = 'TESS'
+        if args.undeblend:
+            contratio = og_contratio
+            file_ext='.undeblended.dat'
     else:
         print("WARNING: Skipping lightcurve with unrecognized author: " + author)
         continue
