@@ -58,7 +58,7 @@
 
 function bjd2target, bjd_tdb, inclination=inclination, a=a, tp=tp, $
                      period=period,e=e, omega=omega, q=q, tol=tol, $
-                     primary=primary,pars=pars, c=c
+                     primary=primary,pars=pars, c=c, logname=logname
 
 if n_elements(tol) eq 0 then tol = 1d-8 ;; 1 ms
 bjd_target = bjd_tdb
@@ -78,8 +78,9 @@ repeat begin
 ;   if ~finite(max(abs(diff))) then stop
 
    if niter gt 100 then begin
-      print, inclination, a, tp, period, e, omega, format='("i=",f0.20,",a=",f0.20,",tp=",f0.20,",period=",f0.20,",e=",f0.20,",omega=",f0.20)'
-      message, 'Not converging; this is a rare bug usually associated with poorly constrained parameters. Try again or consider imposing some priors for poorly constrained parameters. Especially if you have parallel tempering enabled, you should have loose, uniform priors on Period and Tc.'
+      printandlog, string(inclination, a, tp, period, e, omega, format='("i=",f0.20,",a=",f0.20,",tp=",f0.20,",period=",f0.20,",e=",f0.20,",omega=",f0.20)'),logname
+      printandlog, 'BJD2TARGET not converging; this is a problem usually associated with runaway Tc and Period. Especially if you have parallel tempering enabled, you should have loose, uniform priors on Period and Tc.',logname
+      stop
    endif
 
 endrep until max(abs(diff)) lt tol
