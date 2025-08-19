@@ -1,5 +1,5 @@
 pro printandlog, str, logname, format=format
-
+  
 if n_elements(logname) ne 0 then begin
    if logname ne '' then begin
       if file_test(file_dirname(logname)) then begin
