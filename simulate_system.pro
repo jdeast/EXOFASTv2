@@ -11,10 +11,11 @@ pro simulate_system, minecc=minecc, maxecc=maxecc, ecc=ecc,$
                      minperiod=minperiod, maxperiod=maxperiod, period=period,$
                      mintc=mintc, maxtc=maxtc, tc=tc, $
                      mincosi=mincosi, maxcosi=maxcosi, cosi=cosi,$
+                     thermal=thermal,$
                      nograzing=nograzing, neednottransit=neednottransit, i180=i180, $
                      mintime=mintime, maxtime=maxtime, cadence=cadence,$
                      maxiter=maxiter, prefix=prefix, err=err, $
-                     band=band, filename=filename, id=id
+                     band=band, telescope=telescope, filename=filename, id=id
 
 
 ;; j85 
@@ -221,7 +222,7 @@ q = mstar0/mpsun
 observed_time = target2bjd(emitted_time, inc=inc, a=a,tp=tp, period=period0, e=ecc0, omega=omega0, q=q)
 observed_time = observed_time - (observed_time[0]-emitted_time[0])
 
-lc = exofast_tran(observed_time, inc, ar, tp, period0, ecc0, omega0, p, u10, u20, f0, rstar=rstar/au, q=q, au=au, c=c, tc=tc0, reflect=0d0, dilute=0d0, thermal=0d0)
+lc = exofast_tran(observed_time, inc, ar, tp, period0, ecc0, omega0, p, u10, u20, f0, rstar=rstar/au, q=q, au=au, c=c, tc=tc0, reflect=0d0, dilute=0d0, thermal=thermal)
 
 ;print, inc*180d0/!dpi, ar, tp, ecc0, omega0, p, u1, u2, f0, rstar
 ;print, ar*cosi
@@ -232,7 +233,13 @@ lc += randomn(seed,npoints)*err
 
 ;; save the full LC to a file 
 caldat, tc, month, day, year
-filename = path + 'n' + string(year,month,day,format='(i04,i02,i02)') + '.' + band + '.TESS.dat'
+if n_elements(filename) eq 0 then begin
+   if n_elements(band) eq 1 and n_elements(telescope) eq 1 then begin
+      filename = path + 'n' + string(year,month,day,format='(i04,i02,i02)') + '.' + band + '.' + telescope + '.dat'
+   endif else begin      
+      filename = path + 'n' + string(year,month,day,format='(i04,i02,i02)') + '.' + band + '.TESS.dat'
+   endelse
+endif
 forprint, observed_time, lc, replicate(err,npoints), format='(f0.6,x,f0.9,x,f0.9)', /nocomment, textout=filename
          
 ;; chop out the regions around the transit and save that
@@ -245,7 +252,6 @@ keep = where(abs(phase) lt t14)
 forprint, observed_time[keep], lc[keep], replicate(err,n_elements(keep)), format='(f0.6,x,f0.9,x,f0.9)', /nocomment, textout=filename+'.chopped'
 
 print, t14*24d0, tfwhm*24d0, ar*cosi, 0.85/ar
-
 
 ;; TODO: make simulated RV/astrometric/SED/DT models...
 ;stop
