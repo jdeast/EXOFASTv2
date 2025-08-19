@@ -10,6 +10,9 @@ https://docs.google.com/document/d/1H-HMe1No5B4JE93V9kSEW91uSIQcG2eUVScf037biZw/
 For detailed installation directions (and directions for Windows), see
 https://docs.google.com/document/d/1kcm7_mgfoCdDx6lUeqUJdDkpxtejyTNQf3sIveq3lkk/edit
 
+A powerpoint with installation instructions and instructions to run a fit is here:
+https://docs.google.com/presentation/d/17d0AELLr1EmO9Sk6R5LJfmBKuBbFvF4Z/edit?usp=sharing&ouid=115738724769758553474&rtpof=true&sd=true
+
 # Installation instructions (linux/mac)#
 
 License-free use still requires a (free) IDL installation and runs a
