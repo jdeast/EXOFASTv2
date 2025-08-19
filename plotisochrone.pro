@@ -89,7 +89,8 @@ pro plotisochrone, age, initfeh, teff=teff, rstar=rstar, mstar=mstar, feh=feh, e
                    isochrone_teff=isochrone_teff, isochrone_logg=isochrone_logg, $
                    isochrone_mstar=isochrone_mstar, isochrone_rstar=isochrone_rstar, $
                    isochrone_age=isochrone_age, isochrone_eep=isochrone_eep,$
-                   xrange=xrange, yrange=yrange,xstyle=xstyle,ystyle=ystyle, connect=connect
+                   xrange=xrange, yrange=yrange,xstyle=xstyle,ystyle=ystyle, connect=connect, $
+                   compute_only=compute_only
 
 if n_elements(xrange) ne 2 then xrange = [0,0]+!values.d_nan
 if n_elements(yrange) ne 2 then yrange = [0,0]+!values.d_nan
@@ -219,6 +220,7 @@ isochrone_age = isochrone_age[1:*]
 isochrone_logg = isochrone_logg[1:*]
 isochrone_eep = isochrone_eep[1:*]
 
+if keyword_set(compute_only) then return
 
 ;isochrone_logg = alog10(isochrone_mstar/(isochrone_rstar^2)*constants.gravitysun)
 
@@ -240,8 +242,6 @@ if finite(xrange[0]) then xmin=xrange[0]
 if finite(xrange[1]) then xmax=xrange[1]
 if finite(yrange[0]) then ymin=yrange[0]
 if finite(yrange[1]) then ymax=yrange[1]
-
-print, xmin, xmax, ymin, ymax
 
 ;; increase xrange so there are 4 equally spaced ticks that land on 100s
 xticks = 3
