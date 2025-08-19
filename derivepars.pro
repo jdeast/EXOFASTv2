@@ -63,13 +63,16 @@ for i=0L, ss.nstars-1 do begin
    endif
 
    ;; derive the distance
-   ;; if user fixes the distance to another star's distance, parallax won't be derived like this
-;   if ss.star[i].distance.fit then ss.star[i].parallax.value = 1d3/ss.star[i].distance.value ;; mas
-;   if ss.star[i].parallax.fit then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value ;; pc
-   ;; do this instead -- hack!
-   if stdev(ss.star[i].distance.value) lt 1d-8 then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value
-   if stdev(ss.star[i].parallax.value) lt 1d-8 then ss.star[i].parallax.value = 1d3/ss.star[i].distance.value
-   
+   if n_elements(ss.star[i].distance.value) le 1 then begin
+      ;; if user fixes the distance to another star's distance, parallax won't be derived like this
+      if ss.star[i].distance.fit then ss.star[i].parallax.value = 1d3/ss.star[i].distance.value ;; mas
+      if ss.star[i].parallax.fit then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value ;; pc
+   endif else begin
+      ;; do this instead -- hack!
+      if stdev(ss.star[i].distance.value) lt 1d-8 then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value
+      if stdev(ss.star[i].parallax.value) lt 1d-8 then ss.star[i].parallax.value = 1d3/ss.star[i].distance.value
+   endelse     
+      
    ss.star[i].absks.value = ss.star[i].appks.value - 5d0*alog10(ss.star[i].distance.value/10d0) ;; mag
 
 endfor   
@@ -126,7 +129,7 @@ for i=0, ss.nplanets-1 do begin
    ss.planet[i].rpearth.value = ss.planet[i].rpsun.value/rearth ;; r_earth
 
    ;; derive period
-   ss.planet[i].period.value = 10^ss.planet[i].logp.value  
+   ss.planet[i].period.value = (10^ss.planet[i].logp.value)/ceil(ss.planet[i].alias.value)
 
    ;; derive eccentricity and argument of periastron based on the parameterization
    if ss.planet[i].secosw.fit and ss.planet[i].sesinw.fit then begin
@@ -134,6 +137,8 @@ for i=0, ss.nplanets-1 do begin
       ss.planet[i].omega.value = atan(ss.planet[i].sesinw.value,ss.planet[i].secosw.value)
    endif else if ss.planet[i].vcve.fit then begin
 
+      ss.planet[i].vcve.value = ss.planet[i].vcve.value*(ceil(ss.planet[i].alias.value))^(1d0/3d0)
+      
       ;; what sign of the quadratic solution?
       if ss.planet[i].sign.fit then begin
          ;; we fit for it
