@@ -20,6 +20,8 @@ examples/*/fitresults
 examples/*/*.bak
 sed/mist/feh*
 sed/mist/*.txz
+mist/MIST_v1.2_tracks/*/*.eep
+mist/MIST_v1.2_tracks/*/*.txz
 sed/filtercurves/*.xml
 sed/filtercurves/*.idl
 parsec/prosen
