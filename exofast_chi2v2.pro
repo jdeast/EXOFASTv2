@@ -197,14 +197,14 @@ if nbad gt 0 then begin
 endif 
 
 ;; Omega boundary checking
-bad = where(ss.planet.lsinbigomega.value^2 + ss.planet.lsinbigomega.value^2 gt 1d0, nbad)
+bad = where(ss.planet.lsinbigomega.value^2 + ss.planet.lcosbigomega.value^2 gt 1d0, nbad)
 if nbad gt 0 then begin
    if ss.debug or ss.verbose then printandlog, 'bigomega is bad', ss.logname
    return, !values.d_infinity
 endif
 
 ;; limit 0 < Omega < 180 if RVs or Transits not fit
-bad = where((ss.planet.lsinbigomega.value lt 0d0 or ss.planet.lcosbigomega.value lt 0d0) and (ss.fitrv or ss.fittran), nbad)
+bad = where(ss.planet.lsinbigomega.value lt 0d0 and ~(ss.fitrv or ss.fittran), nbad)
 if nbad gt 0 then begin
    if ss.debug or ss.verbose then printandlog, 'bigomega is bad', ss.logname
    return, !values.d_infinity
