@@ -389,18 +389,29 @@ for i=resumendx,maxsteps-1L do begin
             ;; Parallel Tempering step (no need to recompute the chi2)
             ;; http://www.lindonslog.com/programming/openmp/parallel-tempering-algorithm-c/
             ;; attempt swap between next hottest chain with probability 1/2
+            ;; exchange the states of temps m and m+1 (temps is 1/T)
+            ;; accept with exp((1/T_m - 1/T_m+1)*(chi2_m - chi2_m+1)/2)
+            ;; the (untempered) determinant cancels in a full swap
             if m ne ntemps-1 and call_function(randomfunc,seed) lt 0.5d0 then begin
-               newpars[tofit] = oldpars[*,j,m+1]
-               newchi2 = oldchi2[j,m+1]
-               det = olddet[j,m+1]
-               if nderived gt 0 then dpar = oldderived[*,j,m+1]             
                nswapattempt++
-               swapped = 1B
-               fac = 1d0
-               exofast_callback, olddet, oldpars, oldchi2, oldderived, nderived, $
-                                 nswap, naccept, temps, randomfunc, swapped, $
-                                 det=det, dpar=dpar, newchi2=newchi2, fac=fac, $
-                                 j=j, m=m, newpars=newpars
+               if call_function(randomfunc,seed) lt $
+                  exp((temps[m]-temps[m+1])*(oldchi2[j,m]-oldchi2[j,m+1])/2d0) then begin
+                  nswap++
+                  swappars = oldpars[*,j,m]
+                  oldpars[*,j,m] = oldpars[*,j,m+1]
+                  oldpars[*,j,m+1] = swappars
+                  swapchi2 = oldchi2[j,m]
+                  oldchi2[j,m] = oldchi2[j,m+1]
+                  oldchi2[j,m+1] = swapchi2
+                  swapdet = olddet[j,m]
+                  olddet[j,m] = olddet[j,m+1]
+                  olddet[j,m+1] = swapdet
+                  if nderived gt 0 then begin
+                     swapderived = oldderived[*,j,m]
+                     oldderived[*,j,m] = oldderived[*,j,m+1]
+                     oldderived[*,j,m+1] = swapderived
+                  endif
+               endif
             endif else begin
 
                ;; a random chain
