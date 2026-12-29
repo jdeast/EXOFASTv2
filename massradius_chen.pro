@@ -14,7 +14,7 @@ function massradius_chen, mp, rperr=rperr
   endif else begin
      norm = 2.04d0^(0.279d0-0.589d0)*131.58079d0^(0.589d0+0.044d0)*26644.8321d0^(-0.044d0-0.881d0)
      rp = norm*mp^(0.881d0)
-     rperr = 0.043d0     
+     rperr = rp*0.043d0     
   endelse
 
   return, rp
