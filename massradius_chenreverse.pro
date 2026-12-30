@@ -4,7 +4,12 @@
 ;; or between
 ;; 0.08 to 0.104 M_Sun (26644.8 to 34737.9 M_Earth, 83.83 to 109.3 M_Jupiter) 
 
-function massradius_chenreverse, rp, tol=tol
+function massradius_chenreverse, rpin, tol=tol
+
+  ;; undo the Terran-segment normalization (10^C, C = 0.00346;
+  ;; Chen & Kipping 2017, Table 1) so the breakpoints below match
+  ;; massradius_chen
+  rp = rpin/10d0^0.00346d0
 
   if rp lt 2.04d0^0.279d0 then begin
      mp = rp^(1d0/0.279d0)
