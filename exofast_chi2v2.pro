@@ -543,51 +543,51 @@ for i=0L, n_elements(*ss.priors)-1 do begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tc[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 'tt' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tt[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 'ts' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].ts[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 't0' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].t0[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 'tp' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tp[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 'td' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].td[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif else if prior.name eq 'ta' then begin
       period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].ta[prior.map[3]].value
       nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
    endif 
 
    if model_value gt upperbound or model_value lt lowerbound then begin
