@@ -107,9 +107,10 @@ endif
 
 ;starbb36 = exofast_blackbody(ss.star[i].teff.value,replicate(3550d0/1d9,ss.nsteps),/wave)
 ;starbb45 = exofast_blackbody(ss.star[i].teff.value,replicate(4493d0/1d9,ss.nsteps),/wave)
-starbb25 = exofast_blackbody(ss.star[i].teff.value,replicate(2500d0/1d9,ss.nsteps),/wave)
-starbb50 = exofast_blackbody(ss.star[i].teff.value,replicate(5000d0/1d9,ss.nsteps),/wave)
-starbb75 = exofast_blackbody(ss.star[i].teff.value,replicate(7500d0/1d9,ss.nsteps),/wave)
+;; primary star (i was left over from the loops above: 0 unless there is astrometry)
+starbb25 = exofast_blackbody(ss.star[0].teff.value,replicate(2500d0/1d9,ss.nsteps),/wave)
+starbb50 = exofast_blackbody(ss.star[0].teff.value,replicate(5000d0/1d9,ss.nsteps),/wave)
+starbb75 = exofast_blackbody(ss.star[0].teff.value,replicate(7500d0/1d9,ss.nsteps),/wave)
 
 for i=0, ss.nplanets-1 do begin
 

@@ -1547,21 +1547,11 @@ for i=0L, ss.nastrom-1 do begin
                         q=ss.star[starndx].mstar.value/ss.planet.mpsun.value,$
                         x1=x1,y1=y1,z1=z1, x0=x0,y0=y0,z0=z0)
 
-   ;; Photocenter in AU about the system barycenter
-   if ss.band[ss.astrom[i].bandndx].dilute.value eq 0d0 then begin
-      ;; If not diluted, it simplifies to the stellar position
-      starpos = transpose([[x1],[y1],[z1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
-   endif else begin
-      ;; Otherwise, must account for blending
-      ;; See https://arxiv.org/pdf/1807.09880.pdf, Appendix B
-      phottobary = ss.band[ss.astrom[i].bandndx].phottobary.value
-
-      ;; ****check sign returned by exofast_getb2!!!****
-      starpos = -[x0[0,*],y0[0,*],z0[0,*]]*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au/phottobary
-
-      ;; this breaks for multiple, bright planets (triple stars?)!!!
-      if ss.verbose and ss.nplanets gt 1 then printandlog, 'WARNING: multiple bright companions not supported!', ss.logname
-   endelse
+   ;; Photocenter in AU about the system barycenter. Blended
+   ;; photocenters (https://arxiv.org/pdf/1807.09880.pdf, Appendix B)
+   ;; are not supported: the band-level dilution and photocenter/barycenter
+   ;; ratio they need are never computed, so the photocenter is the star
+   starpos = transpose([[x1],[y1],[z1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
 
    if ~keyword_set(astrom.userhopa) then begin
       ;; get the stellar coordinates (angles) relative to ICRS
@@ -1641,18 +1631,9 @@ for i=0L, ss.nastrom-1 do begin
                                            epoch=astrom.epoch,obspos=astrom.obspos, $
                                            au=ss.constants.au/ss.constants.meter, starpos=0d0)
          
-         ;; Photocenter in AU about the system barycenter
-         if ss.band[ss.astrom[i].bandndx].dilute.value eq 0d0 then begin
-            ;; If not diluted, it simplifies to the stellar position
-            prettystarpos = transpose([[prettyx1],[prettyy1],[prettyz1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
-         endif else begin
-            ;; Otherwise, must account for blending
-            ;; See https://arxiv.org/pdf/1807.09880.pdf, Appendix B
-            ;; ****check sign returned by exofast_getb2!!!****
-            prettystarpos = -[prettyx0[0,*],prettyy0[0,*],prettyz0[0,*]]*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au/phottobary        
-            ;; this breaks for multiple, bright planets (triple stars?)!!!
-            if ss.verbose and ss.nplanets gt 1 then printandlog, 'WARNING: multiple bright companions not supported!', ss.logname
-         endelse
+         ;; Photocenter in AU about the system barycenter (see above:
+         ;; blended photocenters are not supported)
+         prettystarpos = transpose([[prettyx1],[prettyy1],[prettyz1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
          
          prettyradec = exofast_astrom(astrom.prettytime, ss.star[starndx].ra.value+ss.astrom[i].raoffset.value,$
                                       ss.star[starndx].dec.value+ss.astrom[i].decoffset.value, $
@@ -1715,7 +1696,6 @@ for i=0L, ss.nastrom-1 do begin
          eastdata = astrom.rhopa[0,*]*cos(astrom.rhopa[1,*])
          northdata = astrom.rhopa[0,*]*sin(astrom.rhopa[1,*])
          oplot, eastdata, northdata, psym=1
-stop
       endelse
 
 

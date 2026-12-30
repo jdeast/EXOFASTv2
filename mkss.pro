@@ -388,6 +388,8 @@ if tranpath ne '' or astrompath ne '' then begin
          return, -1
       endif
    endfor
+   ;; bands with a transit (astrometry-only bands have no limb darkening)
+   if ntran gt 0 then tranbands = bands[0:ntran-1] else tranbands = ['']
    bands = bands[uniq(bands, sort(bands))]
    nband = n_elements(bands)
    if ~keyword_set(silent) then begin
@@ -2780,6 +2782,17 @@ if nband eq 0 then begin
    ss.band[0].u2.derive=0B
 endif
 
+;; limb darkening is only constrained by transits: don't fit it in
+;; bands that are only used for astrometry
+for i=0L, nband-1 do begin
+   if (where(tranbands eq ss.band[i].name))[0] eq -1 then begin
+      ss.band[i].u1.fit=0B
+      ss.band[i].u2.fit=0B
+      ss.band[i].u1.derive=0B
+      ss.band[i].u2.derive=0B
+   endif
+endfor
+
 minallbjd = !values.d_infinity
 maxallbjd = -!values.d_infinity
 dilutebandndx = [-1]
@@ -2967,7 +2980,7 @@ if nastrom gt 0 then begin
       *(ss.astrom[i].astromptrs) = readastrom(astromfiles[i])
       band = (*(ss.astrom[i].astromptrs)).band
       ss.astrom[i].bandndx = where(ss.band[*].name eq band)
-      ss.ndata += n_elements((*(ss.astrom[i].astromptrs)).bjd)
+      ss.ndata += n_elements((*(ss.astrom[i].astromptrs)).bjdtdb)
    endfor
 endif
 
@@ -2975,7 +2988,7 @@ for i=0L, nastrom-1 do begin
 
    astrom = *(ss.astrom[i].astromptrs)
    if ~keyword_set(astrom.userhopa) then begin
-      ss.star[0].parallax.fit = 1B
+      ;; distance is fitted (above); step2pars derives the parallax from it
       ss.star[0].parallax.derive=1B
       ss.star[0].ra.fit = 1B
       ss.star[0].ra.derive=1B
