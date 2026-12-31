@@ -20,11 +20,6 @@ p 0.1117 # eyeballed
 mstar 0.904 # independent fit, if necessary
 rstar 0.818 # independent fit, if necessary
 gamma_0 -14.8 # eyeballed
-# fit separately and fixed 
-# not typically recommended, just recreating original EXOFAST HAT-3 fit
-jittervar 28 0 
-jitter 5.29150262213 0 # this is just to suppress the warning
-variance 0.00000537 0
 #eep 300
 #age 1.4
 # parallax from Gaia
