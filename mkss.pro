@@ -3375,7 +3375,7 @@ if nastrom gt 0 then begin
       ;; we only want to compute the Nbody orbit once but for all
       ;; times we have any type of data. this creates a map for us
       astrombjd = (*(ss.astrom[i].astromptrs)).bjdtdb
-      *ss.astrom[i].timendx = lindgen(n_elements(astrombjd)) + n_elements(nbodytimes)-1
+      *(*(ss.astrom[i].astromptrs)).timendx = lindgen(n_elements(astrombjd)) + n_elements(nbodytimes)-1
       nbodytimes = [nbodytimes,astrombjd]
 
    endfor

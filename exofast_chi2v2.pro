@@ -1852,18 +1852,18 @@ for i=0L, ss.nastrom-1 do begin
                            x1=x1,y1=y1,z1=z1, x0=x0,y0=y0,z0=z0)
    endif else begin
       ;; units?
-      x1 = (*ss.nbodyxyz)[0,astrom.timendx]
-      y1 = (*ss.nbodyxyz)[1,astrom.timendx]
-      z1 = (*ss.nbodyxyz)[2,astrom.timendx]
+      x1 = (*ss.nbodyxyz)[0,*astrom.timendx]
+      y1 = (*ss.nbodyxyz)[1,*astrom.timendx]
+      z1 = (*ss.nbodyxyz)[2,*astrom.timendx]
 
       ;; this is to compute the blended barycentric position...  x0,
       ;; y0, and z0 are required to compute the blended barycentric
       ;; position but this is a lot more complicated for nbodies, and
       ;; a lot more rare. I'm going to ignore it and it'll just break.
 
-      ;x0 = (*ss.nbodyxyz)[0,astrom.timendx]-x1
-      ;y0 = (*ss.nbodyxyz)[1,astrom.timendx]-y1
-      ;z0 = (*ss.nbodyxyz)[2,astrom.timendx]-z1
+      ;x0 = (*ss.nbodyxyz)[0,*astrom.timendx]-x1
+      ;y0 = (*ss.nbodyxyz)[1,*astrom.timendx]-y1
+      ;z0 = (*ss.nbodyxyz)[2,*astrom.timendx]-z1
    endelse
       
    ;; Photocenter in AU about the system barycenter. Blended
