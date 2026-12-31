@@ -98,9 +98,26 @@ endif
 cadence = min(ss.planet.period.value[ndx])/100d0
 nsteps = (allmaxdate-allmindate)/cadence
 prettytime = allmindate + (allmaxdate-allmindate)*dindgen(nsteps)/(nsteps-1.d0)
-allprettymodel = prettytime*0d0
-allprettymodel2 = prettytime*0d0
 
+;; use REBOUND to compute N-body orbits
+if ss.nbodyndx[0] ne -1 then begin
+   xyz = rebound_getxyz(prettytime, $
+                        ([ss.star[0].mstar.value,ss.planet.mpsun.value])[ss.nbodyndx],$
+                        ([0,ss.planet.period.value])[ss.nbodyndx],$
+                        ([0,ss.planet.tp.value])[ss.nbodyndx],$
+                        ([0,ss.planet.i.value])[ss.nbodyndx],$
+                        ([0,ss.planet.e.value])[ss.nbodyndx],$
+                        ([0,ss.planet.omega.value])[ss.nbodyndx],$ 
+                        ([0,ss.planet.bigomega.value])[ss.nbodyndx],rstar=ss.star[0].rstar.value)
+   allprettymodel = xyz[5,0,*]
+   allprettymodel2 = xyz[5,0,*]
+   base = file_dirname(psname) + path_sep() + 'modelfiles' + path_sep() + file_basename(psname,'.rv.ps')
+   exofast_forprint, prettytime, allprettymodel, textout=base+'.prettymodelrv.txt', format='(f0.10,x,f0.10)'
+endif else begin
+   allprettymodel = prettytime*0d0
+   allprettymodel2 = prettytime*0d0
+endelse
+   
 if not keyword_set(psname) then begin
    if win_state[20] eq 1 then wset, 20 $
    else window, 20, retain=2
@@ -109,6 +126,9 @@ if not keyword_set(psname) then begin
    nx = ceil(nrvfit/double(ny))
    !p.multi = [0,nx,ny]
 endif
+
+if ss.nbodyndx[0] ne -1 then goto, unphased
+
 
 ;; calculate the residuals
 for j=0, ss.ntel-1 do begin
@@ -119,23 +139,19 @@ for j=0, ss.ntel-1 do begin
 ;;   rv.residuals = rv.rv - (ss.telescope[j].gamma.value[ndx] + ss.star.slope.value[ndx]*(rv.bjd-t0) + ss.star.quad.value[ndx]*(rv.bjd-t0)^2)
    modelrv = (ss.telescope[j].gamma.value[ndx] + ss.star[0].slope.value[ndx]*(rv.bjd-t0) + ss.star[0].quad.value[ndx]*(rv.bjd-t0)^2)
 
-;   exofast_forprint, rv.bjd, modelrv, textout=base+'.rv.trend.txt', format='(f0.10,x,f0.10)'
-;   stop
-
    for i=0, ss.nplanets-1 do begin
       
       if ~ss.planet[i].fitrv then continue ;; skip unfit planets
       if rv.planet ne -1 then continue     ;; skip direct planet RVs
-
-      ;; this clause is never executed
+      
+      ;; this clause is never executed (needs to be debugged)
       if rv.planet eq i then begin
-;; this needs to be debugged
          rvbjd = bjd2target(rv.bjd, inclination=ss.planet[i].i.value[ndx], $
                             a=ss.planet[i].a.value[ndx], tp=ss.planet[i].tp.value[ndx], $
                             period=ss.planet[i].period.value[ndx], e=ss.planet[i].e.value[ndx],$
                             omega=ss.planet[i].omega.value[ndx]+!dpi,$
                             c=ss.constants.c/ss.constants.au*ss.constants.day,$
-                            q=q[i])
+                            q=q[i],logname=ss.logname)
          
          ;; calculate the RV model
          modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value[ndx],ss.planet[i].period.value[ndx],$
@@ -149,8 +165,8 @@ for j=0, ss.ntel-1 do begin
                             period=ss.planet[i].period.value[ndx], e=ss.planet[i].e.value[ndx],$
                             omega=ss.planet[i].omega.value[ndx]+!dpi,$
                             c=ss.constants.c/ss.constants.au*ss.constants.day,$
-                            q=q[i], /primary)
-
+                            q=q[i], /primary,logname=ss.logname)
+         
          modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value[ndx],$
                                ss.planet[i].period.value[ndx],0d0,$
                                ss.planet[i].K.value[ndx],ss.planet[i].e.value[ndx],$
@@ -186,35 +202,37 @@ for i=0, ss.nplanets-1 do begin
    
    if ~ss.planet[i].fitrv then continue
    if rv.planet ne -1 then continue
-
-   if rv.planet eq i then begin
+   if (where(ss.nbodyndx eq (i+1)))[0] eq -1 then begin
+   
+      if rv.planet eq i then begin
 ;; this needs to be debugged
-
-      ;; pretty model without quad, slope, or gamma
-      prettymodel2 = exofast_rv(prettytime,ss.planet[i].tp.value[ndx],$
-                                ss.planet[i].period.value[ndx],0d0,ss.planet[i].K.value[ndx]*q[i],$
-                                ss.planet[i].e.value[ndx],ss.planet[i].omega.value[ndx]+!dpi)
-      allprettymodel2 += prettymodel2
-
-   endif else begin
-
-      ;; pretty model without quad, slope, or gamma
-      prettymodel = exofast_rv(prettytime,ss.planet[i].tp.value[ndx],$
-                               ss.planet[i].period.value[ndx],0d0,ss.planet[i].K.value[ndx],$
-                               ss.planet[i].e.value[ndx],ss.planet[i].omega.value[ndx],$
-                               slope=0,$
-                               rossiter=ss.planet[i].rossiter, i=ss.planet[i].i.value[ndx],a=ss.planet[i].ar.value[ndx],$
-                               p=abs(ss.planet[i].p.value[ndx]),vsini=ss.star[ss.planet[i].starndx].vsini.value[ndx],$
-                               lambda=ss.planet[i].lambda.value[ndx],$
-                               u1=0d0, deltarv=prettydeltarv)
-      allprettymodel += prettymodel
-
-      if n_elements(psname) eq 1 then begin
-         base = file_dirname(psname) + path_sep() + 'modelfiles' + path_sep() + file_basename(psname,'.rv.ps')
-         exofast_forprint, prettytime, prettymodel, textout=base+'.prettymodelrv.planet.' + string(i,format='(i02)') + '.txt', format='(f0.10,x,f0.10)'
-      endif
-   endelse 
-
+         
+         ;; pretty model without quad, slope, or gamma
+         prettymodel2 = exofast_rv(prettytime,ss.planet[i].tp.value[ndx],$
+                                   ss.planet[i].period.value[ndx],0d0,ss.planet[i].K.value[ndx]*q[i],$
+                                   ss.planet[i].e.value[ndx],ss.planet[i].omega.value[ndx]+!dpi)
+         allprettymodel2 += prettymodel2
+         
+      endif else begin
+         
+         ;; pretty model without quad, slope, or gamma
+         prettymodel = exofast_rv(prettytime,ss.planet[i].tp.value[ndx],$
+                                  ss.planet[i].period.value[ndx],0d0,ss.planet[i].K.value[ndx],$
+                                  ss.planet[i].e.value[ndx],ss.planet[i].omega.value[ndx],$
+                                  slope=0,$
+                                  rossiter=ss.planet[i].rossiter, i=ss.planet[i].i.value[ndx],a=ss.planet[i].ar.value[ndx],$
+                                  p=abs(ss.planet[i].p.value[ndx]),vsini=ss.star[ss.planet[i].starndx].vsini.value[ndx],$
+                                  lambda=ss.planet[i].lambda.value[ndx],$
+                                  u1=0d0, deltarv=prettydeltarv)
+         allprettymodel += prettymodel
+         
+         if n_elements(psname) eq 1 then begin
+            base = file_dirname(psname) + path_sep() + 'modelfiles' + path_sep() + file_basename(psname,'.rv.ps')
+            exofast_forprint, prettytime, prettymodel, textout=base+'.prettymodelrv.planet.' + string(i,format='(i02)') + '.txt', format='(f0.10,x,f0.10)'
+         endif
+      endelse 
+   endif
+      
    ;; phase so primary is at 0.25
    prettyphase = (((prettytime - ss.planet[i].tc.value[ndx]) mod $
                    ss.planet[i].period.value[ndx])/ss.planet[i].period.value[ndx] + $
@@ -434,7 +452,7 @@ for i=0, ss.nplanets-1 do begin
 endfor
 
 !p.multi=0
-
+unphased:
 ;; now plot all planets, unphased, including the slope and quadratic
 ;; terms (but removing detrending)
 if not keyword_set(psname) then begin
@@ -486,6 +504,28 @@ endfor
 
 use = where(legendndx[ss.nplanets,*],nuse)
 if nuse gt 1 then exofast_legend, ss.telescope[use].label, color=colors[(indgen(ss.ntel) mod ncolors)[use]],/top,/right,psym=symbols[(indgen(ss.ntel) mod nsymbols)[use]], /useplotsym, charsize=0.5, fill=fills[(indgen(ss.ntel) mod nfills)[use]]
+
+;; plot the residuals below
+ymin = !values.d_infinity
+ymax = -!values.d_infinity
+for j=0, ss.ntel-1 do begin
+   rv = *(ss.telescope[j].rvptrs)
+   timendx  = *(rv.timendx)
+   
+;   residuals = rv.rv - (*ss.nbodyxyz)[5,0,timendx]
+;   rv.residuals = residuals
+;stop
+residuals = rv.residuals 
+   
+   err = sqrt(rv.err^2 + ss.telescope[j].jittervar.value[ndx])
+   ymin = min([(residuals - err)*1.1,ymin])
+   ymax = max([(residuals + err)*1.1,ymax])
+
+endfor
+if ymin lt -ymax then ymax = -ymin
+if ymax gt -ymin then ymin = -ymax
+if finite(range[4]) then ymin = range[4]
+if finite(range[5]) then ymax = range[5]
 
 ;; plot the residuals below
 plot, [0],[0], position=position2, /noerase, $
@@ -541,7 +581,7 @@ if nplanetrvs gt 0L then begin
                             period=ss.planet[i].period.value[ndx], e=ss.planet[i].e.value[ndx],$
                             omega=ss.planet[i].omega.value[ndx]+!dpi,$
                             c=ss.constants.c/ss.constants.au*ss.constants.day,$
-                            q=q[i])
+                            q=q[i],logname=ss.logname)
          
          phasetime = ((( rvbjd - ss.planet[i].tc.value[ndx]) mod $
                        ss.planet[i].period.value[ndx])/ss.planet[i].period.value[ndx] + $
@@ -578,7 +618,7 @@ if nplanetrvs gt 0L then begin
                                period=ss.planet[i].period.value[ndx], e=ss.planet[i].e.value[ndx],$
                                omega=ss.planet[i].omega.value[ndx]+!dpi,$
                                c=ss.constants.c/ss.constants.au*ss.constants.day,$
-                               q=q[i])
+                               q=q[i],logname=ss.logname)
             
             ;; calculate the RV model
             modelrv = exofast_rv(rvbjd,ss.planet[i].tp.value[ndx],ss.planet[i].period.value[ndx],$
@@ -630,7 +670,7 @@ if nplanetrvs gt 0L then begin
                                period=ss.planet[i].period.value[ndx], e=ss.planet[i].e.value[ndx],$
                                omega=ss.planet[i].omega.value[ndx]+!dpi,$
                                c=ss.constants.c/ss.constants.au*ss.constants.day,$
-                               q=q[i])
+                               q=q[i],logname=ss.logname)
             phasetime = ((( rvbjd - ss.planet[i].tc.value[ndx]) mod $
                           ss.planet[i].period.value[ndx])/ss.planet[i].period.value[ndx] + $
                          1.25d0) mod 1

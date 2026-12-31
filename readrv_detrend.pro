@@ -117,6 +117,7 @@ endif
 
 return, create_struct('bjd',bjd,'rv',rv,'err',err, 'bi',bi,'bierr',bierr,$
                       'label',label,'residuals',dblarr(n_elements(bjd)),$
+                      'timendx',ptr_new(/allocate_heap),$
                       'rm',dblarr(n_elements(bjd)), 'planet',planet,$
                       'nadd',nadd,'nmult',nmult,$
                       'detrendadd',da, 'detrendmult',dm,$

@@ -8,7 +8,7 @@ path = getenv('EXOFAST_PATH') + path_sep()
 resolve_all, resolve_procedure='mksed',/cont,/quiet
 save, /routines, filename=path + 'mksed.sav'
 
-resolve_all, resolve_procedure='mkticsed',/cont,/quiet
+resolve_all, resolve_procedure='mkticsed',resolve_function=['wget'],/cont,/quiet
 save, /routines, filename=path + 'mkticsed.sav'
 
 resolve_all, resolve_procedure='mkprior',/cont,/quiet

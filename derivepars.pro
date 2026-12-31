@@ -110,16 +110,31 @@ endif
 
 ;starbb36 = exofast_blackbody(ss.star[i].teff.value,replicate(3550d0/1d9,ss.nsteps),/wave)
 ;starbb45 = exofast_blackbody(ss.star[i].teff.value,replicate(4493d0/1d9,ss.nsteps),/wave)
-starbb25 = exofast_blackbody(ss.star[i].teff.value,replicate(2500d0/1d9,ss.nsteps),/wave)
-starbb50 = exofast_blackbody(ss.star[i].teff.value,replicate(5000d0/1d9,ss.nsteps),/wave)
-starbb75 = exofast_blackbody(ss.star[i].teff.value,replicate(7500d0/1d9,ss.nsteps),/wave)
+;; primary star (i was left over from the loops above: 0 unless there is astrometry)
+starbb25 = exofast_blackbody(ss.star[0].teff.value,replicate(2500d0/1d9,ss.nsteps),/wave)
+starbb50 = exofast_blackbody(ss.star[0].teff.value,replicate(5000d0/1d9,ss.nsteps),/wave)
+starbb75 = exofast_blackbody(ss.star[0].teff.value,replicate(7500d0/1d9,ss.nsteps),/wave)
+
+if ss.planet_is_star[0] ne -1 then begin
+   link = ss.planet_is_star
+   nlinks = n_elements(link[0,*])
+   for i=0L, nlinks-1 do begin
+      planetndx = link[0,i]
+      starAndx = link[1,i]
+      starBndx = ss.planet[planetndx].starndx ;; this is the "host" star
+     
+      ss.planet[planetndx].mpsun.value = 10^ss.star[starAndx].logmstar.value     
+      ss.planet[planetndx].p.value = ss.star[starAndx].rstar.value/ss.star[starBndx].rstar.value
+   endfor
+
+endif
 
 for i=0, ss.nplanets-1 do begin
 
    ;; derive the mass of the planet
    if ss.planet[i].logmp.fit then ss.planet[i].mpsun.value = 10^ss.planet[i].logmp.value $ ;; m_sun
-   else ss.planet[i].logmp.value = alog10(ss.planet[i].mpsun.value) ;; m_sun
-   ss.planet[i].mp.value = ss.planet[i].mpsun.value/mjup ;; m_jupiter
+   else ss.planet[i].logmp.value = alog10(ss.planet[i].mpsun.value)                        ;; m_sun
+   ss.planet[i].mp.value = ss.planet[i].mpsun.value/mjup                                   ;; m_jupiter
    ss.planet[i].mpearth.value = ss.planet[i].mpsun.value/mearth ;; m_earth
    ss.planet[i].q.value = ss.planet[i].mpsun.value/ss.star[ss.planet[i].starndx].mstar.value                           ;; unitless
 
@@ -371,7 +386,7 @@ endelse
       for j=0L, ss.nsteps-1L do begin
          
          u1 = ss.band[k].u1.value[j]
-         u2 = ss.band[k].u1.value[j]
+         u2 = ss.band[k].u2.value[j]
 
          exofast_occultquad_cel, abs(ss.planet[i].b.value[j]), u1, u2, ss.planet[i].p.value[j],mu1
          ss.planet[i].(match).value[j] = 1d0-mu1[0]
@@ -392,10 +407,17 @@ endelse
    mincovar2 = !values.d_infinity
    burnndx = ss.burnndx
    goodchains = *(ss.goodchains)
-   for epoch=minepoch, maxepoch do begin
 
+   if ss.planet[i].tt.derive then time = ss.planet[i].tt.value $
+   else time = ss.planet[i].tc.value
+
+   if ss.planet[i].te.derive then stime = ss.planet[i].te.value $
+   else stime = ss.planet[i].ts.value
+
+   for epoch=minepoch, maxepoch do begin
+     
       ;; trim the burn in and remove bad chains before computing covariances
-      tt     = (reform(ss.planet[i].tt.value+epoch*ss.planet[i].period.value,$
+      tt     = (reform(time+epoch*ss.planet[i].period.value,$
                        ss.nsteps/ss.nchains,ss.nchains))[burnndx:*,goodchains]
       period = (reform(ss.planet[i].period.value,$
                        ss.nsteps/ss.nchains,ss.nchains))[burnndx:*,goodchains]
@@ -410,7 +432,7 @@ endelse
       endif
 
       ;; do the same for the secondary eclipse time
-      te = (reform(ss.planet[i].te.value+epoch*ss.planet[i].period.value,$
+      te = (reform(stime+epoch*ss.planet[i].period.value,$
                    ss.nsteps/ss.nchains,ss.nchains))[burnndx:*,goodchains]
       te = reform(te,n_elements(te))
       corr = correlate(transpose([[te],[period]]))
@@ -422,8 +444,8 @@ endelse
    endfor
 
    ;; apply the best epoch to compute the optimal times
-   ss.planet[i].tt.value = ss.planet[i].tt.value + bestepoch*ss.planet[i].period.value
-   ss.planet[i].te.value = ss.planet[i].te.value + bestepoch2*ss.planet[i].period.value
+   ss.planet[i].tt.value = time + bestepoch*ss.planet[i].period.value
+   ss.planet[i].te.value = stime + bestepoch2*ss.planet[i].period.value
    
    ;; convert to SSB frame
    for j=0L, ss.nsteps-1 do begin

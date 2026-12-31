@@ -59,12 +59,15 @@
 ; MODIFICATION HISTORY
 ; 
 ;  2018/01 -- Written, JDE
+;  2026/10 -- Add the 2*ln(sigma) normalization to the rstar, teff,
+;              feh, and age penalties, since their sigmas scale with
+;              fitted or model values (see issue #17), JDE
 ;-
 function massradius_mist, eep, mstar, initfeh, age, teff, rstar, feh, vvcrit=vvcrit, alpha=alpha, $
                           mistage=mistage, mistrstar=mistrstar, mistteff=mistteff, mistfeh=mistfeh, mistmass=mistmass, $
                           epsname=epsname, debug=debug, gravitysun=gravitysun, fitage=fitage, initmass=initmass, $
                           ageweight=ageweight, verbose=verbose, logname=logname, trackfile=trackfile, allowold=allowold,$
-                          tefffloor=tefffloor, fehfloor=fehfloor, rstarfloor=rstarfloor, agefloor=agefloor, massfloor=massfloor, pngname=pngname, range=range, v1_1=v1_1
+                          tefffloor=tefffloor, fehfloor=fehfloor, rstarfloor=rstarfloor, agefloor=agefloor, massfloor=massfloor, pngname=pngname, range=range, v1_1=v1_1, model_covar=model_covar
 
 if n_elements(tefffloor) eq 0 then tefffloor = -1
 if n_elements(fehfloor) eq 0 then fehfloor = -1
@@ -72,6 +75,9 @@ if n_elements(rstarfloor) eq 0 then rstarfloor = -1
 if n_elements(agefloor) eq 0 then agefloor = -1
 if n_elements(massfloor) eq 0 then massfloor = -1
 if n_elements(range) eq 0 then range = dblarr(4)+!values.d_nan
+
+;; include model covariances (!?)
+if n_elements(rstarteffcovar) eq 0 then rstarteffcovar = 0d0
 
 if n_elements(gravitysun) eq 0 then $                                           
    gravitysun = 27420.011d0 ;; cm/s^2                                           
@@ -261,8 +267,9 @@ endif else begin
 ;   endif
 endelse
 
-if keyword_set(verbose) and (mstar-mistmass)/mstar gt 0.01d0 then begin
-   printandlog, 'Mass loss for this star is significant! Set MASSLOSS input', logname
+massloss_fraction = (mstar-mistmass)/mstar
+if keyword_set(verbose) and massloss_fraction gt 0.01d0 then begin
+   printandlog, 'Mass loss for this star is significant (' + string(massloss_fraction*100,format='(f5.2)') + '%)! See MASSLOSS input', logname
 endif
 
 ;; must be less than the age of the universe
@@ -272,26 +279,68 @@ if mistage lt 0 or (~keyword_set(allowold) and mistage gt 13.82d0) then begin
 endif
 
 ;; assume 3% model errors at 1 msun, 10% at 0.1 msun, 5% at 10 msun
+;; or overwrite with user supplied floors
 percenterror = 0.03d0 -0.025d0*alog10(mstar) + 0.045d0*alog10(mstar)^2
 
-;; or overwrite with user supplied floors
-if rstarfloor gt 0 then chi2 = ((mistrstar - rstar)/(rstarfloor*mistrstar))^2 $
-else chi2 = ((mistrstar - rstar)/(percenterror*mistrstar))^2
+if rstarfloor gt 0 then urstar = rstarfloor*mistrstar $
+else urstar = percenterror*mistrstar
 
-if tefffloor gt 0 then chi2 += ((mistteff - teff)/(tefffloor*mistteff))^2 $
-else chi2 += ((mistteff - teff)/(percenterror*mistteff))^2 
+if tefffloor gt 0 then uteff = tefffloor*mistteff $
+else uteff = percenterror*mistteff
 
-if fehfloor gt 0 then chi2 += ((mistfeh - feh)/(fehfloor))^2 $
-else chi2 += ((mistfeh - feh)/(percenterror))^2 
+if fehfloor gt 0 then ufeh = fehfloor $
+else ufeh = percenterror
 
-if agefloor gt 0 then chi2 += ((mistage - age)/(agefloor*mistage))^2 $
-else chi2 += ((mistage - age)/(percenterror*mistage))^2           
+if agefloor gt 0 then uage = agefloor*mistage $
+else uage = percenterror*mistage
+
+if keyword_set(model_covar) then begin
+   ;; apply the penalties with model covariance
+   ;; hard code covariance matrix for WASP-39 from R26
+               ;r     teff       feh      age
+   corr = [[ 1.00d0, -0.71d0,   0.60d0, -0.87d0],$
+           [-0.71d0,  1.00d0,  -0.07d0,  0.80d0],$
+           [ 0.60d0, -0.07d0,   1.00d0, -0.42d0],$
+           [-0.87d0,  0.80d0,  -0.42d0,  1.00d0]]
+   npars = n_elements(corr[0,*])
+   diffs = [mistrstar-rstar, mistteff-teff, mistfeh-feh, mistage-age]
+   sigmas = [urstar, uteff, ufeh, uage]
+
+   ;; 4x faster than the vectorized way
+   covar_matrix = dblarr(npars,npars)
+   for i=0,npars-1 do for j=0,npars-1 do covar_matrix[i,j] = corr[i,j]*sigmas[i]*sigmas[j]
+   ;; covar_matrix = corr*(sigmas#replicate(1,4))*(sigmas##replicate(1,4))
+
+   precision_matrix = invert(covar_matrix)
+   chi2 = (diffs ## precision_matrix ## transpose(diffs))[0]
+endif else begin
+   ;; apply the penalties (no model covariance)
+   chi2 = ((mistrstar - rstar)/urstar)^2
+   chi2 += ((mistteff - teff)/uteff)^2
+   chi2 += ((mistfeh - feh)/ufeh)^2 
+   chi2 += ((mistage - age)/uage)^2
+
+   ;print, 'MIST rstar penalty ' + strtrim(((mistrstar - rstar)/urstar)^2,2)
+   ;print, 'MIST teff penalty ' + strtrim(((mistteff - teff)/uteff)^2,2)
+   ;print, 'MIST [Fe/H] penalty ' + strtrim(((mistfeh - feh)/ufeh)^2,2)
+   ;print, 'MIST age penalty ' + strtrim(((mistage - age)/uage)^2,2)
+
+endelse
+
+;; the sigmas scale with fitted/model values, so include their normalization
+chi2 += 2d0*(alog(urstar) + alog(uteff) + alog(ufeh) + alog(uage))
 
 ;; penalize for mass loss, assuming error scales as a percentage of the mass lost
 if n_elements(initmass) eq 1 then begin
    if massfloor gt 0 then chi2 += ((mistmass-initmass)*(mistmass - currentmass)/(massfloor))^2 $
    else chi2 += ((mistmass-initmass)*(mistmass - currentmass)/(percenterror))^2
 endif
+
+;print, age, mistage
+;print, rstar, mistrstar
+;print, teff, mistteff
+;print, chi2
+;if ~keyword_set(allowold) then stop
 
 ;; plot it
 if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then begin
@@ -341,7 +390,7 @@ if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then b
    ;; interpolate the entire track to plot the isochrone
    mineep = min([202,eep])
    mineep = 1
-   maxeep = 808
+   maxeep = max([808,eep])
    neep = maxeep - mineep + 1
    eepplot = mineep + dindgen(neep)
    mistrstariso = dblarr(neep) + !values.d_nan

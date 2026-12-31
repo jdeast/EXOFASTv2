@@ -44,6 +44,9 @@
 ; MODIFICATION HISTORY
 ; 
 ;  2018/03 -- Create documentation -- Jason Eastman (CfA)
+;  2026/10 -- Add the 2*ln(sigma) normalization to the teffsed, fbol,
+;             and dilution penalties, whose sigmas scale with the
+;             parameter (issue #17), JDE
 ;-
 
 function exofast_chi2v2, pars, determinant=determinant, $
@@ -55,7 +58,7 @@ COMMON chi2_block, ss
 ;; populate the structure with the new parameters
 if keyword_set(loadss) then begin
    ss = ss0
-   return, -1
+   return, !values.d_infinity
 endif
 
 ;; this is just a time sink for debugging/evaluating multithreading
@@ -112,16 +115,106 @@ for i=0L, n_elements(*ss.priors)-1 do begin
    
 endfor
 
+;; if orbits are linked, do it here
+if ss.link_orbit[0] ne -1 then begin
+   link = ss.link_orbit
+   nlinks = n_elements(link[0,*])
+   for i=0L, nlinks-1 do begin
+      if ss.verbose then printandlog, $
+         'linking orbit of planet ' + strtrim(link[0,i],2) + ' to planet ' + strtrim(link[1,i],2)
+      
+      ;; period and big Omega are trivially equivalent
+      ss.planet[link[0,i]].logp.value = ss.planet[link[1,i]].logp.value
+      ss.planet[link[0,i]].lsinbigomega.value = ss.planet[link[1,i]].lsinbigomega.value
+      ss.planet[link[0,i]].lcosbigomega.value = ss.planet[link[1,i]].lcosbigomega.value
 
+      ;; cosi is trivially equivalent, but parameterization can change
+      notapplicable = where(ss.fitchord)
+      if notapplicable[0] eq -1 then begin
+         ss.planet[link[0,i]].cosi.value = ss.planet[link[1,i]].cosi.value
+      endif else begin
+         ;; todo -- translate chord parameterization...
+         printandlog, 'linking orbits while parameterizing in chord is not supported. set fitchord=0 for planet ' + strtrim(link[0,i],2), ss.logname
+         stop
+      endelse
+
+      ;; e_b = e_c, omega_b=omega_c+pi
+      notapplicable = where(ss.fitvcve)
+      if notapplicable[0] eq -1 then begin
+         ss.planet[link[0,i]].secosw.value = -ss.planet[link[1,i]].secosw.value
+         ss.planet[link[0,i]].sesinw.value = -ss.planet[link[1,i]].sesinw.value         
+      endif else begin
+         ss.planet[link[0,i]].lcosw.value = -ss.planet[link[1,i]].lcosw.value
+         ss.planet[link[0,i]].lsinw.value = -ss.planet[link[1,i]].lsinw.value         
+         printandlog, 'linking orbits while parameterizing in vcve is experimental. verify omega for planet ' + strtrim(link[0,i],2), ss.logname
+         stop
+      endelse         
+
+      ;; tc[link[0,i]] = ts[link[1,i]]
+      e = ss.planet[link[1,i]].secosw.value^2 + ss.planet[link[1,i]].sesinw.value^2
+      omega = atan(ss.planet[link[1,i]].sesinw.value, ss.planet[link[1,i]].secosw.value)
+      period = 10^ss.planet[link[1,i]].logp.value
+      phase=exofast_getphase(e,omega,/pri)
+      phase2=exofast_getphase(e,omega,/sec)
+      ts = ss.planet[link[1,i]].tc.value - period*(phase-phase2)
+      ss.planet[link[0,i]].tc.value = ts
+
+   endfor
+endif      
+;; if the "planet" is linked to a star, make their masses and radii the same
+if (ss.planet_is_star)[0] ne -1 then begin
+   link = ss.planet_is_star
+   nlinks = n_elements(link[0,*])
+   for i=0L, nlinks-1 do begin
+
+      planetndx = link[0,i]
+      starAndx = link[1,i]
+      starBndx = ss.planet[planetndx].starndx ;; this is the "host" star
+
+      if starAndx eq starBndx then begin
+         printandlog, "ERROR: when linking planets to stars, starA = starB -- check starndx input (which defines the planets' host stars)",ss.logname
+         stop
+      endif
+      
+      if ss.verbose then printandlog, $
+         'linking planet ' + strtrim(planetndx,2) + ' to star ' + strtrim(starAndx,2)
+
+      ss.planet[planetndx].mpsun.value = 10^ss.star[starAndx].logmstar.value
+      ss.planet[planetndx].p.value = ss.star[starAndx].rstar.value/ss.star[starBndx].rstar.value
+
+   endfor
+endif
+
+;; if stars are gravitationally bound, link age, initfeh, distance, and av
+if ss.star_bound[0] ne -1 then begin
+   link = ss.star_bound
+   nlinks = n_elements(link[0,*])
+   for i=0L, nlinks-1 do begin
+      if ss.verbose then printandlog, $
+         'binding star ' + strtrim(link[0,i],2) + ' to star ' + strtrim(link[1,i],2)
+
+      ss.star[link[0,i]].initfeh.value = ss.star[link[1,i]].initfeh.value
+      ss.star[link[0,i]].age.value = ss.star[link[1,i]].age.value
+      ss.star[link[0,i]].distance.value = ss.star[link[1,i]].distance.value
+      ss.star[link[0,i]].av.value = ss.star[link[1,i]].av.value
+
+   endfor
+endif 
 
 ;; *** First make sure step parameters are in bounds ***
 
+if (where(ss.planet.fittran))[0] ne -1 then begin
+
 ;; physical limb darkening (Kipping, 2013)
 ;; http://adsabs.harvard.edu/abs/2013MNRAS.435.2152K, eq 8
-if (where(ss.planet.fittran))[0] ne -1 then begin
    bad = where(ss.band.u1.value + ss.band.u2.value gt 1d0 or $
                ss.band.u1.value lt 0d0 or $
                ss.band.u1.value + 2d0*ss.band.u2.value lt 0d0, nbad)
+  
+   ;; physical limits imposes a Lucy-Sweeney like bias!
+   ;; More conservative limits (Coulombe+ 2024)
+;   bad = where(abs(ss.band.u1.value) gt 3d0 or abs(ss.band.u2.value) gt 3d0,nbad)
+
    if nbad gt 0 then begin
       if ss.debug or ss.verbose then printandlog, $
          strtrim(nbad,2) + ' limb darkening parameters are bad (' + strtrim(ss.band[bad[0]].u1.value,2) + ', ' + strtrim(ss.band[bad[0]].u2.value,2) + ')',ss.logname
@@ -133,20 +226,6 @@ endif
 bad = where(abs(ss.band.phaseshift.value) gt 180d0,nbad)
 if nbad gt 0 then begin
    if ss.debug or ss.verbose then printandlog, 'phase shift is bad (' + strtrim(bad,2) + ')', ss.logname
-   return, !values.d_infinity
-endif
-
-;; 0.1 < Period < 10^13 (~age of the universe)
-bad = where(ss.planet.logp.value gt 13d0 or ss.planet.logp.value lt -1d0,nbad)
-if nbad gt 0 then begin
-   if ss.debug or ss.verbose then printandlog, 'logP is bad (' + strtrim(bad,2) + ')', ss.logname
-   return, !values.d_infinity
-endif
-
-;; -max(period)/2 < ttv < max(period)/2
-bad = where(abs(ss.transit.ttv.value) gt max(ss.planet.period.value)/2d0,nbad)
-if nbad gt 0 then begin
-   if ss.debug or ss.verbose then printandlog, 'ttv is bad (' + strtrim(ss.transit[bad].ttv.value,2) + ')', ss.logname
    return, !values.d_infinity
 endif
 
@@ -194,14 +273,14 @@ if nbad gt 0 then begin
 endif 
 
 ;; Omega boundary checking
-bad = where(ss.planet.lsinbigomega.value^2 + ss.planet.lsinbigomega.value^2 gt 1d0, nbad)
+bad = where(ss.planet.lsinbigomega.value^2 + ss.planet.lcosbigomega.value^2 gt 1d0, nbad)
 if nbad gt 0 then begin
    if ss.debug or ss.verbose then printandlog, 'bigomega is bad', ss.logname
    return, !values.d_infinity
 endif
 
 ;; limit 0 < Omega < 180 if RVs or Transits not fit
-bad = where((ss.planet.lsinbigomega.value lt 0d0 or ss.planet.lcosbigomega.value lt 0d0) and (ss.fitrv or ss.fittran), nbad)
+bad = where(ss.planet.lsinbigomega.value lt 0d0 and ~(ss.fitrv or ss.fittran), nbad)
 if nbad gt 0 then begin
    if ss.debug or ss.verbose then printandlog, 'bigomega is bad', ss.logname
    return, !values.d_infinity
@@ -393,14 +472,20 @@ endif
 ;endif
 
 ;; require planets to stay in the same order as they start
-if ss.nplanets gt 0 then begin
+if n_elements(where(ss.planet.logp.fit)) gt 1 then begin
    if max(abs(ss.planetorder - sort(ss.planet.logp.value))) ne 0 then begin
       if keyword_set(ss.verbose) then printandlog, 'Planets must remain in the original order! Rejecting step', logname
       return, !values.d_infinity
    endif
 endif
 
-;; **** Now place additional physical constraints on derived parameters ****
+bad = where(ss.planet.alias.value le 0d0,nbad)
+if nbad gt 0 then begin
+   if ss.debug or ss.verbose then printandlog, 'alias is bad (' + strtrim(bad,2) + ')', ss.logname
+   return, !values.d_infinity
+endif
+
+;; **** Now place additional physical constraints on derived parameters ****  
 
 ;; derive the model parameters from the step parameters
 ;; (returns -1 if can't be derived due to non-physical inputs)
@@ -469,6 +554,22 @@ if ~ss.alloworbitcrossing then begin
 endif
 
 ;; must do after step2pars -- sometimes tt is derived
+;; Period < 10^13 (~age of the universe)
+logp = alog10(ss.planet.period.value) ;; period aliases can change this
+bad = where(logp gt 13d0,nbad) ;; lower limit already set by a < rstar+rp  
+;bad = where(logp gt 13d0 or logp lt -2,nbad) ;; lower limit already set by a < rstar+rp  
+if nbad gt 0 then begin
+   if ss.debug or ss.verbose then printandlog, 'logP is bad (' + strtrim(bad,2) + ')', ss.logname
+   return, !values.d_infinity
+endif
+
+;; -max(period)/2 < ttv < max(period)/2
+bad = where(abs(ss.transit.ttv.value) gt max(ss.planet.period.value)/2d0,nbad)
+if nbad gt 0 then begin
+   if ss.debug or ss.verbose then printandlog, 'ttv is bad (' + strtrim(ss.transit[bad].ttv.value,2) + ')', ss.logname
+   return, !values.d_infinity
+endif
+
 ;; tt-period/2 < tt < tt+period/2
 bad = where(ss.planet.tt.prior ne 0d0 and $
             abs(ss.planet.tt.value - ss.planet.tt.prior) gt ss.planet.period.value/2d0,nbad)
@@ -536,58 +637,39 @@ for i=0L, n_elements(*ss.priors)-1 do begin
       upperbound = prior.upperbound
    endelse
    
-   ;; if it's a (periodic) time, make sure we propagate to the right epoch
+   ;; if it's a (periodic) time, make sure we propagate priors
+   ;; to the same epoch
    if prior.name eq 'tc' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tc[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 'tt' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tt[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 'ts' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].ts[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 't0' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].t0[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 'tp' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].tp[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 'td' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].td[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
+      timeprior = 1B
    endif else if prior.name eq 'ta' then begin
-      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
       time0 = ss.(prior.map[0])[prior.map[1]].ta[prior.map[3]].value
-      nper = round((prior_value-time0)/period)
-      prior_value = prior_value + nper*period
-      upperbound = upperbound + nper*period
-      lowerbound = lowerbound + nper*period
-   endif 
+      timeprior = 1B
+   endif else timeprior = 0B
 
+   if timeprior then begin
+      period = ss.(prior.map[0])[prior.map[1]].period[prior.map[3]].value
+      nper = round((prior_value-time0)/period)
+      prior_value = prior_value - nper*period
+      upperbound = upperbound - nper*period
+      lowerbound = lowerbound - nper*period
+   endif      
+   
    if model_value gt upperbound or model_value lt lowerbound then begin
       if ss.debug or ss.verbose then $
          printandlog, label + '( ' + strtrim(model_value,2) + ') is out of user-defined bounds (' +$
@@ -603,6 +685,9 @@ for i=0L, n_elements(*ss.priors)-1 do begin
       priorchi2 = (atan(sin(model_value-prior_value),cos(model_value-prior_value))/prior.gaussian_width)^2
    endif else if unit eq 'DEGREES' then begin
       priorchi2 = (atan(sin((model_value-prior_value)*!dpi/180d0),cos((model_value-prior_value)*!dpi/180d0))/(prior.gaussian_width*!dpi/180d0))^2
+;   endif else if unit eq '\TJDTDB' then begin     
+; This handles Gaussian priors, but not uniform bounds
+;      priorchi2 = (atan(sin((model_value-prior_value)*2d0*!dpi/period),cos((model_value-prior_value)*2d0*!dpi/period))/(prior.gaussian_width*2d0*!dpi/period))^2
    endif else begin
       priorchi2 = ((model_value - prior_value)/prior.gaussian_width)^2
    endelse
@@ -696,7 +781,7 @@ for i=0, ss.nplanets-1 do begin
 endfor
 
 ;; closer stars should have lower extinction
-if keyword_set(avprior) then begin
+if keyword_set(ss.avprior) then begin
    sorted = sort(ss.star.distance.value)
    for i=1L, ss.nstars-1 do begin
       if ss.star[sorted[i]].av.value lt ss.star[sorted[i-1]].av.value then begin
@@ -711,6 +796,33 @@ if keyword_set(avprior) then begin
          return, !values.d_infinity
       endif
    endfor
+endif
+
+;; use REBOUND to compute N-body orbits
+if ss.nbodyndx[0] ne -1 then begin
+   ;; units ??
+   
+   ;print, 'starting nbody calculation'
+   ;t0 = systime(/seconds)
+
+   ;sorted = sort(*ss.nbodytimes)
+   ;unsort = (lindgen(n_elements(sorted)))[sorted]
+   ;sorted_times = (*ss.nbodytimes)[sorted]
+
+   xyz = rebound_getxyz(*ss.nbodytimes, $
+                        ([ss.star[0].mstar.value,ss.planet.mpsun.value])[ss.nbodyndx],$
+                        ([0,ss.planet.period.value])[ss.nbodyndx],$
+                        ([0,ss.planet.tp.value])[ss.nbodyndx],$
+                        ([0,ss.planet.i.value])[ss.nbodyndx],$
+                        ([0,ss.planet.e.value])[ss.nbodyndx],$
+                        ([0,ss.planet.omega.value])[ss.nbodyndx],$ 
+                        ([0,ss.planet.bigomega.value])[ss.nbodyndx],rstar=ss.star[0].rstar.value)
+   
+   ;print, 'done with nbody calculation in ' + strtrim(systime(/seconds)-t0,2) + ' seconds'
+
+   ;; back to original order
+   *ss.nbodyxyz = xyz;[*,*,unsort]
+
 endif
 
 ;; *** Now computing model constraints ***
@@ -794,8 +906,9 @@ for i=0L, ss.nstars-1 do begin
                                     fehfloor=ss.fehemfloor, $
                                     rstarfloor=ss.rstaremfloor, $
                                     agefloor=ss.ageemfloor, pngname=pngname,$
-                                    range=ss.emrange)
-      endif else begin 
+                                    range=ss.emrange,/allowold,$
+                                    model_covar=ss.model_covar)
+      endif else begin
          mistchi2 = massradius_mist(ss.star[i].eep.value, $
                                     ss.star[i].mstar.value,$
                                     ss.star[i].initfeh.value, $
@@ -806,14 +919,15 @@ for i=0L, ss.nstars-1 do begin
                                     debug=ss.debug, $
                                     epsname=epsname, $
                                     gravitysun=ss.constants.gravitysun, $
-                                    /fitage,$ ;=ss.star[i].age.fit, $
+                                    /fitage,/allowold,$ ;=ss.star[i].age.fit, $
                                     ageweight=ageweight, $
                                     logname=ss.logname, verbose=ss.verbose,$
                                     tefffloor=ss.teffemfloor, $
                                     fehfloor=ss.fehemfloor, $
                                     rstarfloor=ss.rstaremfloor, $
                                     agefloor=ss.ageemfloor, pngname=pngname,$
-                                    range=ss.emrange,v1_1=ss.v1_1)
+                                    range=ss.emrange,v1_1=ss.v1_1,$
+                                    model_covar=ss.model_covar)
       endelse
 
       ;; if there's more than one star with the same age and initfeh,
@@ -870,17 +984,23 @@ for i=0L, ss.nstars-1 do begin
       massradius_mann, ss.star[i].appks.value, mstar_prior, rstar_prior, $
                        feh=ss.star[i].feh.value, $
                        sigma_rstar=urstar, sigma_mstar=umstar,$
-                       distance=ss.star[i].distance.value
+                       distance=ss.star[i].distance.value,$
+                          rstar_floor=ss.rstaremfloor, mstar_floor=ss.mstaremfloor
+                       
 
       if ss.star[i].mstar.value gt 0.7d0 and ss.verbose then $
          printandlog, 'WARNING: MANN not applicable (mstar = ' + $
                       strtrim(ss.star[i].mstar.value,2) + ' > 0.7); ignore at beginning. Otherwise, ' + $
                       'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
 
-      if (ss.star[i].feh.value lt -0.6d0 or ss.star[i].feh.value gt 0.4d0) and ss.verbose then $
-         printandlog, 'WARNING: MANN not applicable ([Fe/H] = ' + $
-                      strtrim(ss.star[i].feh.value,2) + '); ignore at beginning. Otherwise, ' + $
-                      'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
+      if (ss.star[i].feh.value lt -0.6d0 or ss.star[i].feh.value gt 0.4d0) then begin
+         if ss.verbose then begin
+            printandlog, 'WARNING: MANN not applicable ([Fe/H] = ' + $
+                         strtrim(ss.star[i].feh.value,2) + '); ignore at beginning. Otherwise, ' + $
+                         'use MIST, YY, PARSEC, TORRES, or impose a prior on mstar/rstar',ss.logname
+         endif
+         return, !values.d_infinity
+      endif
 
       ;; add "prior" penalties
       if ss.mannrad[i] then begin
@@ -911,7 +1031,7 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
    teffsed = ss.star.teff.value
    if nfit gt 0 then begin
       teffsed[tofit] = ss.star[tofit].teffsed.value
-      sedchi2 += total(((ss.star[tofit].teff.value - ss.star[tofit].teffsed.value)/(ss.teffsedfloor*ss.star[tofit].teffsed.value))^2)
+      sedchi2 += total(((ss.star[tofit].teff.value - ss.star[tofit].teffsed.value)/(ss.teffsedfloor*ss.star[tofit].teffsed.value))^2 + 2d0*alog(ss.teffsedfloor*ss.star[tofit].teffsed.value))
    endif
 
    tofit = where(ss.star.fehsed.fit,nfit)
@@ -929,9 +1049,31 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
    if nfit gt 0 then begin
       rstarsed[tofit] = ss.star[tofit].rstarsed.value
       lstarsed[tofit] = 4d0*!dpi*rstarsed[tofit]^2*teffsed[tofit]^4*ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2 ;; lsun
-      sedchi2 += total(((lstarsed[tofit] - ss.star[tofit].lstar.value)/(ss.fbolsedfloor*lstarsed[tofit]))^2)
+      sedchi2 += total(((lstarsed[tofit] - ss.star[tofit].lstar.value)/(ss.fbolsedfloor*lstarsed[tofit]))^2 + 2d0*alog(ss.fbolsedfloor*lstarsed[tofit]))
    endif
 
+   if ss.model_covar then begin
+      ;; add model covariances
+                                ;         teff,   fbol
+      corr = [[1.00d0, 0.97d0],$
+              [0.97d0, 1.00d0]]
+                                ;         teff,   fbol,    feh
+;   corr = [[1.00d0, 0.97d0, 0.07d0],$
+;           [0.97d0, 1.00d0, 0.01d0],$
+;           [0.07d0, 0.01d0, 1.00d0]]
+      npars = n_elements(corr[0,*])
+      diffs = [ss.star[tofit].teff.value - ss.star[tofit].teffsed.value,$
+               ss.star[tofit].lstar.value - lstarsed[tofit]]
+      sigmas = [ss.teffsedfloor*ss.star[tofit].teffsed.value,$
+                ss.fbolsedfloor*lstarsed[tofit]]
+      covar_matrix = dblarr(npars,npars)
+      for i=0,npars-1 do for j=0,npars-1 do covar_matrix[i,j] = corr[i,j]*sigmas[i]*sigmas[j]
+      ;; covar_matrix = corr*(sigmas#replicate(1,4))*(sigmas##replicate(1,4))
+      
+      precision_matrix = invert(covar_matrix)
+      sedchi2 = (diffs ## precision_matrix ## transpose(diffs))[0] + 2d0*total(alog(sigmas))
+   endif
+      
    if file_test(ss.mistsedfile) then begin
       ;; MIST BC SED
       if ss.debug or keyword_set(epsname) then begin
@@ -959,6 +1101,7 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
                               ss.mistsedfile, debug=ss.debug, psname=epsname,$
                               atmospheres=atmospheres, wavelength=wavelength,$
                               range=ss.sedrange)
+      
    endif else if file_test(ss.sedfile) then begin
       sedchi2 += exofast_multised(teffsed, ss.star.logg.value,fehsed, $
                                   ss.star.av.value, $
@@ -969,8 +1112,11 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
                                   range=ss.sedrange,specphotpath=ss.specphotpath, $
                                   sperrscale=ss.specphot.sperrscale.value,$
                                   spzeropoint=ss.specphot.spzeropoint.value,$
+                                  logname=ss.logname,$
                                   computesynk=(ss.mannsynrad or ss.mannsynmass), synk=synk, $
-                                  lsun=ss.constants.lsun, rsun=ss.constants.rsun, pc=ss.constants.pc)
+                                  lsun=ss.constants.lsun, rsun=ss.constants.rsun, pc=ss.constants.pc, $
+                                  whitedwarf=ss.whitedwarf, $
+                                  seddeblend=ss.seddeblend, dilute=ss.transit.dilute.value, fitdilute=ss.transit.dilute.fit)
    endif else begin
       ;; Keivan Stassun's SED
       junk = exofast_sed(ss.star.fluxfile, teffsed, $
@@ -1019,8 +1165,9 @@ if file_test(ss.mistsedfile) or file_test(ss.fluxfile) or file_test(ss.sedfile) 
          massradius_mann, ss.star[i].appks.value, mstar_prior, rstar_prior, $
                           feh=ss.star[i].feh.value, $
                           sigma_rstar=urstar, sigma_mstar=umstar,$
-                          distance=ss.star[i].distance.value
-         
+                          distance=ss.star[i].distance.value,$
+                          rstar_floor=ss.rstaremfloor, mstar_floor=ss.mstaremfloor
+            
          ;; add "prior" penalties
          if ss.mannsynrad[i] then begin
             rstarpenalty = ((ss.star[i].rstar.value - rstar_prior)/urstar)^2
@@ -1066,7 +1213,7 @@ for j=0, ss.nplanets-1 do begin
       ;; constrained (by RV), it is an explicit constraint on
       ;; radius
       chi2 += ((rp - ss.planet[j].rpearth.value)/rperr)^2
-      
+
       if ss.verbose then printandlog, 'chen penalty = ' + strtrim(((rp - ss.planet[j].rpearth.value)/rperr)^2,2),ss.logname
    endif
 endfor
@@ -1082,66 +1229,71 @@ for j=0, ss.ntel-1 do begin
    endif
 
    modelrv = dblarr(n_elements(rv.rv))
-   for i=0, ss.nplanets-1 do begin
-
-      if ss.planet[i].fitrv then begin      
-         ;; rvbjd = rv.bjd ;; usually sufficient (See Eastman et al., 2013)
-
-
-
-         q = ss.star[ss.planet[i].starndx].mstar.value/ss.planet[i].mpsun.value
-         if rv.planet eq i then begin
-            ;; time in target barycentric frame (expensive)
+   if ss.nbodyndx[0] ne -1 then begin
+      ;; for Nbody orbits, the RV model is just the Z velocity of the star about the barycenter
+      ndx = *(*(ss.telescope[j].rvptrs)).timendx
+      modelrv = (*ss.nbodyxyz)[5,0,ndx]
+   endif else begin
+      
+      for i=0, ss.nplanets-1 do begin
+         
+         if ss.planet[i].fitrv then begin      
+            ;; rvbjd = rv.bjd ;; usually sufficient (See Eastman et al., 2013)
+            q = ss.star[ss.planet[i].starndx].mstar.value/ss.planet[i].mpsun.value
+            if rv.planet eq i then begin
+               ;; time in target barycentric frame (expensive)
 ;; this needs to be debugged
-            rvbjd = bjd2target(rv.bjd, inclination=ss.planet[i].i.value, $
-                               a=ss.planet[i].a.value, tp=ss.planet[i].tp.value, $
-                               period=ss.planet[i].period.value, e=ss.planet[i].e.value,$
-                               omega=ss.planet[i].omega.value+!dpi,$
-                               c=ss.constants.c/ss.constants.au*ss.constants.day,q=q)
-            
-            ;; calculate the RV model
-            modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value,ss.planet[i].period.value,$
-                                  0d0,ss.planet[i].K.value*q,$
-                                  ss.planet[i].e.value,ss.planet[i].omega.value+!dpi,$
-                                  slope=0d0)
-         endif else begin
-            ;; time in target barycentric frame (expensive)
-            rvbjd = bjd2target(rv.bjd, inclination=ss.planet[i].i.value, $
-                               a=ss.planet[i].a.value, tp=ss.planet[i].tp.value, $
-                               period=ss.planet[i].period.value, e=ss.planet[i].e.value,$
-                               omega=ss.planet[i].omega.value,/primary,$
-                               c=ss.constants.c/ss.constants.au*ss.constants.day,q=q)
-
-            ;; calculate the RV model
-            if ss.planet[i].rossiter then begin
-               u1 = linld(ss.star[ss.planet[i].starndx].logg.value,$
-                          ss.star[ss.planet[i].starndx].teff.value,$
-                          ss.star[ss.planet[i].starndx].feh.value,'V')
-            endif else u1 = 0d0
-
-            if ~finite(u1) then begin
-               if ss.verbose then begin
-                  printandlog, 'V linear limb darkening coefficient (for RM effect) not defined for this star: ' +$
-                               'Teff (' + strtrim(ss.star[ss.planet[i].starndx].teff.value,2) + ', ' + $
-                               'logg (' + strtrim(ss.star[ss.planet[i].starndx].logg.value,2) + ', and ' + $
-                               '[Fe/H] (' + strtrim(ss.star[ss.planet[i].starndx].feh.value,2) + '; rejecting step',ss.logname
+               rvbjd = bjd2target(rv.bjd, inclination=ss.planet[i].i.value, $
+                                  a=ss.planet[i].a.value, tp=ss.planet[i].tp.value, $
+                                  period=ss.planet[i].period.value, e=ss.planet[i].e.value,$
+                                  omega=ss.planet[i].omega.value+!dpi,$
+                                  c=ss.constants.c/ss.constants.au*ss.constants.day,q=q,logname=ss.logname)
+               
+               if ss.nbodyndx[0] eq -1 then begin
+                  ;; calculate the RV model
+                  modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value,ss.planet[i].period.value,$
+                                        0d0,ss.planet[i].K.value*q,$
+                                        ss.planet[i].e.value,ss.planet[i].omega.value+!dpi,$
+                                        slope=0d0)
                endif
-               return, !values.d_infinity
-            endif
-            
-            modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value,ss.planet[i].period.value,$
-                                  0d0,ss.planet[i].K.value,$
-                                  ss.planet[i].e.value,ss.planet[i].omega.value,$
-                                  slope=0d0, $
-                                  rossiter=ss.planet[i].rossiter, i=ss.planet[i].i.value,a=ss.planet[i].ar.value,$
-                                  p=abs(ss.planet[i].p.value),vsini=ss.star[ss.planet[i].starndx].vsini.value,$
-                                  lambda=ss.planet[i].lambda.value,$
-                                  u1=u1,deltarv=deltarv)
-         endelse
+            endif else begin
+               ;; time in target barycentric frame (expensive)
+               rvbjd = bjd2target(rv.bjd, inclination=ss.planet[i].i.value, $
+                                  a=ss.planet[i].a.value, tp=ss.planet[i].tp.value, $
+                                  period=ss.planet[i].period.value, e=ss.planet[i].e.value,$
+                                  omega=ss.planet[i].omega.value,/primary,$
+                                  c=ss.constants.c/ss.constants.au*ss.constants.day,q=q,logname=ss.logname)
+               
+               ;; calculate the RV model
+               if ss.planet[i].rossiter then begin
+                  u1 = linld(ss.star[ss.planet[i].starndx].logg.value,$
+                             ss.star[ss.planet[i].starndx].teff.value,$
+                             ss.star[ss.planet[i].starndx].feh.value,'V')
+               endif else u1 = 0d0
+               
+               if ~finite(u1) then begin
+                  if ss.verbose then begin
+                     printandlog, 'V linear limb darkening coefficient (for RM effect) not defined for this star: ' +$
+                                  'Teff (' + strtrim(ss.star[ss.planet[i].starndx].teff.value,2) + ', ' + $
+                                  'logg (' + strtrim(ss.star[ss.planet[i].starndx].logg.value,2) + ', and ' + $
+                                  '[Fe/H] (' + strtrim(ss.star[ss.planet[i].starndx].feh.value,2) + '; rejecting step',ss.logname
+                  endif
+                  return, !values.d_infinity
+               endif
+               
+               modelrv += exofast_rv(rvbjd,ss.planet[i].tp.value,ss.planet[i].period.value,$
+                                     0d0,ss.planet[i].K.value,$
+                                     ss.planet[i].e.value,ss.planet[i].omega.value,$
+                                     slope=0d0, $
+                                     rossiter=ss.planet[i].rossiter, i=ss.planet[i].i.value,a=ss.planet[i].ar.value,$
+                                     p=abs(ss.planet[i].p.value),vsini=ss.star[ss.planet[i].starndx].vsini.value,$
+                                     lambda=ss.planet[i].lambda.value,$
+                                     u1=u1,deltarv=deltarv)
+            endelse
+         endif
 
-      endif
-
-   endfor
+      endfor
+   endelse
 
    if keyword_set(psname) then begin
       ;; without gamma, gammadot, gammadotdot, or detrending
@@ -1162,16 +1314,27 @@ for j=0, ss.ntel-1 do begin
 
    if keyword_set(psname) then begin
       base = file_dirname(psname) + path_sep() + 'modelfiles' + path_sep() + file_basename(psname,'.model')
-      exofast_forprint, rv.bjd, rv.rv - modelrv, rv.err, format='(f0.8,x,f0.6,x,f0.6)', textout=base + '.residuals.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
-      exofast_forprint, rv.bjd, modelrv, format='(f0.8,x,f0.6)', textout=base + '.model.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
+      exofast_forprint, rv.bjd, rv.rv - modelrv, rv.err, format='(f0.8,x,f0.6,x,f0.6)', $
+                        textout=base + '.residuals.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
+
+      exofast_forprint, rv.bjd, modelrv, format='(f0.8,x,f0.6)', $
+                        textout=base + '.model.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
       
       trend = ss.telescope[j].gamma.value + ss.star[0].slope.value*(rv.bjd-ss.rvepoch) + ss.star[0].quad.value*(rv.bjd-ss.rvepoch)^2
-      exofast_forprint, rv.bjd, trend, format='(f0.8,x,f0.6)', textout=base + '.trend.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
+      exofast_forprint, rv.bjd, trend, format='(f0.8,x,f0.6)', $
+                        textout=base + '.trend.telescope_' + string(j,format='(i02)') + '.txt', /nocomment,/silent
 
    endif
 
    rvchi2 = exofast_like((*ss.telescope[j].rvptrs).residuals,ss.telescope[j].jittervar.value,rv.err,/chi2)
-   if ~finite(rvchi2) then stop
+   if ~finite(rvchi2) then begin
+      printandlog, 'ERROR: RV chi2 is not finite for telescope ' + ss.telescope[j].label + $
+                   ' (jittervar=' + strtrim(ss.telescope[j].jittervar.value,2) + $
+                   ', gamma=' + strtrim(ss.telescope[j].gamma.value,2) + $
+                   '). This should never happen; please report.', ss.logname
+      if ss.nthreads eq 1 then stop
+      return, !values.d_infinity
+   endif
    chi2 += rvchi2
    if ss.verbose then printandlog, ss.telescope[j].label + ' RV penalty = ' + strtrim(rvchi2,2),ss.logname
 endfor
@@ -1191,6 +1354,8 @@ for i=0, ss.ndt-1 do begin
 
    planetndx = (*(ss.doptom[i].dtptrs)).planetndx
    starndx = ss.planet[planetndx].starndx
+;   print, 'chi2 b = ' + strtrim(ss.planet.b.value,2)
+;   print, 'chi2 a/rstar = ' + strtrim(ss.planet.ar.value,2)
    dtchi2 = dopptom_chi2(*(ss.doptom[i].dtptrs),$
                          ss.planet[planetndx].tc.value, $
                          ss.planet[planetndx].period.value, $
@@ -1222,21 +1387,43 @@ endfor
 
 ;; compute the stellar flux for each star in each transit band 
 ;; if dilution is being fit
+if 0 then begin
 if (*ss.dilutebandndx)[0] ne -1 then begin
    starndx = ss.dilutestarndx
    bandndx = *ss.dilutebandndx
-   starflux = deblend(ss.star[starndx].teff.value, ss.star[starndx].logg.value,$
-                      ss.star[starndx].feh.value, ss.star[starndx].av.value, $
-                      ss.star[starndx].distance.value, $
-                      ss.star[starndx].lstar.value, ss.band[bandndx].name)
+   sz = size(seds)
+
+   if sz[0] ne 0 then begin
+      ;; using the sedfile= method
+      ;; pass
+      ;; this is now done within exofast_multised
+      ;starflux = deblend_sed(seds,ss.band[bandndx].name)
+   endif else begin
+      ;; using the mistsedfile=method
+      ;; an NBANDS x NSTARS array
+      ;; containing the flux of each star in each band
+      ;; to do the dilution deblending
+      stop
+      starflux = deblend(ss.star[starndx].teff.value, ss.star[starndx].logg.value,$
+                         ss.star[starndx].feh.value, ss.star[starndx].av.value, $
+                         ss.star[starndx].distance.value, $
+                         ss.star[starndx].lstar.value, $
+                         ss.band[bandndx].name)
+   endelse
+endif
 endif
 
 ;; Transit model
+;; the Claret limb-darkening prior constrains a BAND's u1/u2, so apply it
+;; once per band, not once per transit file (which shrank its width by
+;; sqrt(number of files in the band); issue #9)
+claretdone = bytarr(ss.nband > 1)
 for j=0L, ss.ntran-1 do begin
 
    transit = *(ss.transit[j].transitptrs)
    
-   if ss.fitdilute[j] then begin
+if 0 then begin
+   if ss.transit[j].dilute.fit then begin
 
       matchstar = where(ss.seddeblend[j,*])
       ;; dilute transit according to other stars' SEDs
@@ -1250,23 +1437,27 @@ for j=0L, ss.ntran-1 do begin
          F2 = total(starflux[matchband,matchstar]) - F1
          X = F2/F1
          dilute = X/(X+1)
+         
 ;         dilute = 1d0-F2/(F1+F2)
 ;         dilute = 1d0-starflux[matchband,starndx]/total(starflux[matchband,matchstar])      
 
-
-         dilutechi2 = ((ss.transit[j].dilute.value - dilute)/(dilute*0.02d0))^2   
+         dilutechi2 = ((ss.transit[j].dilute.value - dilute)/(dilute*0.02d0))^2 + 2d0*alog(dilute*0.02d0)
          chi2 += dilutechi2
 
+;         ss.verbose=1
          if ss.verbose then begin
             name = ss.band[ss.transit[j].bandndx].name
             printandlog, "SED " + name + " model dilution = " + strtrim(dilute,2) + ', dilution parameter: ' + strtrim(ss.transit[j].dilute.value,2),ss.logname
             printandlog, "SED " + name + " deblending penalty: " + strtrim(dilutechi2,2), ss.logname
          endif
+;         ss.verbose=0
+;         stop
       endif else begin
          ;; otherwise, let it float (constrained by priors/other bands)
       endelse
    endif
-
+endif
+   
    if (where(transit.err^2 + ss.transit[j].variance.value le 0d0))[0] ne -1 then begin
       if ss.verbose then printandlog, transit.label + ' variance + err^2 < 0. If this is the starting model, check the supplied errors are accurate and the starting value for variance_' + strtrim(j,2) + ' is sensible; rejecting step', ss.logname
       return, !values.d_infinity
@@ -1277,7 +1468,8 @@ for j=0L, ss.ntran-1 do begin
    starndx = ss.planet[planetndx].starndx
 
    ;; quadratic limb darkening
-   if ss.transit[j].claret then begin
+   if ss.transit[j].claret && ~claretdone[ss.transit[j].bandndx] then begin
+      claretdone[ss.transit[j].bandndx] = 1B
       ldcoeffs = quadld(ss.star[starndx].logg.value, $
                         ss.star[starndx].teff.value, $
                         ss.star[starndx].feh.value, band.name, $
@@ -1318,29 +1510,42 @@ for j=0L, ss.ntran-1 do begin
    for i=0, ss.nplanets-1 do begin
       if ss.planet[i].fittran then begin
 
-         tmpmodelflux = (exofast_tran(transitbjd, $
-                                    ss.planet[i].i.value + ss.transit[j].tiv.value, $
-                                    ss.planet[i].ar.value, $
-                                    ss.planet[i].tp.value + ss.transit[j].ttv.value, $
-                                    ss.planet[i].period.value, $
-                                    ss.planet[i].e.value,$
-                                    ss.planet[i].omega.value,$
-                                    ss.planet[i].p.value + ss.transit[j].tdeltav.value,$
-                                    band.u1.value, $
-                                    band.u2.value, $
-                                    1d0, $
-                                    q=ss.star[ss.planet[i].starndx].mstar.value/ss.planet[i].mpsun.value, $
-                                    thermal=band.thermal.value, $
-                                    reflect=band.reflect.value, $
-                                    phaseshift=band.phaseshift.value, $
-                                    beam=ss.planet[i].beam.value,$
-                                    dilute=ss.transit[j].dilute.value,$
-                                    tc=ss.planet[i].tc.value,$
-                                    rstar=ss.star[ss.planet[i].starndx].rstar.value/AU,$
-                                    ;x1=x1,y1=y1,z1=z1,$
-                                    au=au,$
-                                    c=ss.constants.c/ss.constants.au*ss.constants.day) - 1d0)
+         delvar, xyz2
+         if ss.nbodyndx[0] ne -1 then begin
+            match = where(ss.nbodyndx eq (i+1))
+            if match[0] ne -1 then begin
+               ndx = *(*(ss.transit[j].transitptrs)).timendx
+               ;; heliocentric coordinates of this body
+               xyz2 = transpose([[transpose((*ss.nbodyxyz)[0,i+1,ndx]-(*ss.nbodyxyz)[0,0,ndx])],$
+                                 [transpose((*ss.nbodyxyz)[1,i+1,ndx]-(*ss.nbodyxyz)[1,0,ndx])],$
+                                 [transpose((*ss.nbodyxyz)[2,i+1,ndx]-(*ss.nbodyxyz)[2,0,ndx])]])
+            endif
+         endif
 
+         tmpmodelflux = (exofast_tran(transitbjd, $
+                                      ss.planet[i].i.value + ss.transit[j].tiv.value, $
+                                      ss.planet[i].ar.value, $
+                                      ss.planet[i].tp.value + ss.transit[j].ttv.value, $
+                                      ss.planet[i].period.value, $
+                                      ss.planet[i].e.value,$
+                                      ss.planet[i].omega.value,$
+                                      ss.planet[i].p.value + ss.transit[j].tdeltav.value,$
+                                      band.u1.value, $
+                                      band.u2.value, $
+                                      1d0, $
+                                      q=ss.star[ss.planet[i].starndx].mstar.value/ss.planet[i].mpsun.value, $
+                                      thermal=band.thermal.value, $
+                                      reflect=band.reflect.value, $
+                                      phaseshift=band.phaseshift.value, $
+                                      beam=ss.planet[i].beam.value,$
+                                      dilute=ss.transit[j].dilute.value,$
+                                      tc=ss.planet[i].tc.value,$
+                                      rstar=ss.star[ss.planet[i].starndx].rstar.value/AU,$
+                                      xyz2=xyz2,$
+                                      au=au,$
+                                      c=ss.constants.c/ss.constants.au*ss.constants.day,$
+                                      logname=ss.logname))-1d0
+         
          modelflux += tmpmodelflux
 
       endif
@@ -1396,9 +1601,14 @@ for j=0L, ss.ntran-1 do begin
       if nbad gt 0 then print, ss.transit[j].rampamp.value, ss.transit[j].rampexp.value
       modelflux *= ramp_profile
    endif
-   
 
+   ;if ss.transit[j].fitrampadd then begin
+   ;   ramp_profile = (ss.transit[j].rampamp.value*exp((transit.bjd[0]-transit.bjd)/ss.transit[j].rampexp.value)) 
+   ;   modelflux += ramp_profile
+   ;endif
+   
    ;; fit Andrew Vanderburg's keplerspline to the residuals to detrend the lightcurve
+   ;; multiplicative spline detrending (stellar variability, flat fielding error, etc)
    if ss.transit[j].fitspline then begin
       if transit.breakpts[0] eq -1 then $         
          norm = keplerspline(transit.bjd, transit.flux-modelflux+1d0, ndays=ss.transit[j].splinespace) $
@@ -1406,12 +1616,20 @@ for j=0L, ss.ntran-1 do begin
       modelflux *= norm
    endif else norm = 1d0
 
-phase = (transitbjd - ss.planet[0].tc.value) mod ss.planet[0].period.value
-toohigh = where(phase gt ss.planet[0].period.value/2d0)
-if toohigh[0] ne -1 then phase[toohigh] -= ss.planet[0].period.value
-toolow = where(phase lt -ss.planet[0].period.value/2d0)
-if toolow[0] ne -1 then phase[toohigh] += ss.planet[0].period.value
+   ;; subtractive spline detrending (planet flux, sky background, etc)
+   if ss.transit[j].fitsubspline then begin
+      if transit.breakpts[0] eq -1 then $         
+         normsub = keplerspline(transit.bjd, transit.flux-modelflux, ndays=ss.transit[j].subsplinespace) $
+      else normsub = keplerspline(transit.bjd, transit.flux-modelflux, breakp=transit.breakpts, ndays=ss.transit[j].subsplinespace)
+      modelflux += normsub
+   endif else normsub = 0d0 
 
+;phase = (transitbjd - ss.planet[0].tc.value) mod ss.planet[0].period.value
+;toohigh = where(phase gt ss.planet[0].period.value/2d0)
+;if toohigh[0] ne -1 then phase[toohigh] -= ss.planet[0].period.value
+;toolow = where(phase lt -ss.planet[0].period.value/2d0)
+;if toolow[0] ne -1 then phase[toohigh] += ss.planet[0].period.value
+   
 ;set_plot, 'ps'
 ;device, filename='toi2165.ps'
 ;loadct, 39, /silent
@@ -1445,13 +1663,20 @@ if toolow[0] ne -1 then phase[toohigh] += ss.planet[0].period.value
    endif
 
    if ~finite(transitchi2) then begin
-      printandlog, 'the transit model likelihood is not finite. this should not happen. please inspect input files'
-      stop
+      printandlog, 'ERROR: transit chi2 is not finite for ' + ss.transit[j].label + $
+                   ' (variance=' + strtrim(ss.transit[j].variance.value,2) + $
+                   '). This should never happen; please report.', ss.logname
+      if ss.nthreads eq 1 then stop
+      return, !values.d_infinity
    endif
 
    chi2 += transitchi2
-   if ss.verbose then printandlog, ss.transit[j].label + ' transit penalty: ' + strtrim(transitchi2,2) + ' ' + strtrim(ss.transit[j].variance.value,2),ss.logname
-
+   if ss.verbose then begin
+      rchi2 = total((transit.flux - modelflux)^2/(ss.transit[j].variance.value + transit.err^2))/n_elements(transit.flux)
+      printandlog, ss.transit[j].label + ' transit chi^2/dof: ' + strtrim(rchi2,2),ss.logname
+      ;printandlog, ss.transit[j].label + ' transit penalty: ' + strtrim(transitchi2,2) + ' ' + strtrim(ss.transit[j].variance.value,2),ss.logname
+   endif
+      
 endfor
 
 ;; plot the transit model and data 
@@ -1616,31 +1841,36 @@ for i=0L, ss.nastrom-1 do begin
    astrom = *(ss.astrom[i].astromptrs)
    starndx = ss.astrom[i].starndx
 
-   ;; get the motion of the star due to all planets relative to its barycenter 
-   ;; in units of rstar
-   junk = exofast_getb2(astrom.bjdtdb,inc=ss.planet.i.value,a=ss.planet.ar.value,$
-                        tperiastron=ss.planet.tp.value,$
-                        period=ss.planet.period.value,$
-                        e=ss.planet.e.value,omega=ss.planet.omega.value,$
-                        lonascnode=ss.planet.bigomega.value,$
-                        q=ss.star[starndx].mstar.value/ss.planet.mpsun.value,$
-                        x1=x1,y1=y1,z1=z1, x0=x0,y0=y0,z0=z0)
-
-   ;; Photocenter in AU about the system barycenter
-   if ss.band[ss.astrom[i].bandndx].dilute.value eq 0d0 then begin
-      ;; If not diluted, it simplifies to the stellar position
-      starpos = transpose([[x1],[y1],[z1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
+   ;; get the motion of the star due to all planets relative to its barycenter in units of rstar
+   if ss.nbodyndx[0] eq -1 then begin
+      junk = exofast_getb2(astrom.bjdtdb,inc=ss.planet.i.value,a=ss.planet.ar.value,$
+                           tperiastron=ss.planet.tp.value,$
+                           period=ss.planet.period.value,$
+                           e=ss.planet.e.value,omega=ss.planet.omega.value,$
+                           lonascnode=ss.planet.bigomega.value,$
+                           q=ss.star[starndx].mstar.value/ss.planet.mpsun.value,$
+                           x1=x1,y1=y1,z1=z1, x0=x0,y0=y0,z0=z0)
    endif else begin
-      ;; Otherwise, must account for blending
-      ;; See https://arxiv.org/pdf/1807.09880.pdf, Appendix B
-      phottobary = ss.band[ss.astrom[i].bandndx].phottobary.value
+      ;; units?
+      x1 = (*ss.nbodyxyz)[0,astrom.timendx]
+      y1 = (*ss.nbodyxyz)[1,astrom.timendx]
+      z1 = (*ss.nbodyxyz)[2,astrom.timendx]
 
-      ;; ****check sign returned by exofast_getb2!!!****
-      starpos = -[x0[0,*],y0[0,*],z0[0,*]]*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au/phottobary
+      ;; this is to compute the blended barycentric position...  x0,
+      ;; y0, and z0 are required to compute the blended barycentric
+      ;; position but this is a lot more complicated for nbodies, and
+      ;; a lot more rare. I'm going to ignore it and it'll just break.
 
-      ;; this breaks for multiple, bright planets (triple stars?)!!!
-      if ss.verbose and ss.nplanets gt 1 then printandlog, 'WARNING: multiple bright companions not supported!', ss.logname
+      ;x0 = (*ss.nbodyxyz)[0,astrom.timendx]-x1
+      ;y0 = (*ss.nbodyxyz)[1,astrom.timendx]-y1
+      ;z0 = (*ss.nbodyxyz)[2,astrom.timendx]-z1
    endelse
+      
+   ;; Photocenter in AU about the system barycenter. Blended
+   ;; photocenters (https://arxiv.org/pdf/1807.09880.pdf, Appendix B)
+   ;; are not supported: the band-level dilution and photocenter/barycenter
+   ;; ratio they need are never computed, so the photocenter is the star
+   starpos = transpose([[x1],[y1],[z1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
 
    if ~keyword_set(astrom.userhopa) then begin
       ;; get the stellar coordinates (angles) relative to ICRS
@@ -1703,14 +1933,24 @@ for i=0L, ss.nastrom-1 do begin
 
       ;; get the motion of the star due to all planets relative to its barycenter 
       ;; in units of rstar
-      junk = exofast_getb2(astrom.prettytime,inc=ss.planet.i.value,a=ss.planet.ar.value,$
-                           tperiastron=ss.planet.tp.value,$
-                           period=ss.planet.period.value,$
-                           e=ss.planet.e.value,omega=ss.planet.omega.value,$
-                           lonascnode=ss.planet.bigomega.value,$
-                           q=ss.star[starndx].mstar.value/ss.planet.mpsun.value,$
-                           x1=prettyx1,y1=prettyy1,z1=prettyz1, x0=prettyx0,y0=prettyy0,z0=prettyz0)        
-      
+      if ss.nbodyndx[0] eq -1 then begin
+         junk = exofast_getb2(astrom.prettytime,inc=ss.planet.i.value,a=ss.planet.ar.value,$
+                              tperiastron=ss.planet.tp.value,$
+                              period=ss.planet.period.value,$
+                              e=ss.planet.e.value,omega=ss.planet.omega.value,$
+                              lonascnode=ss.planet.bigomega.value,$
+                              q=ss.star[starndx].mstar.value/ss.planet.mpsun.value,$
+                              x1=prettyx1,y1=prettyy1,z1=prettyz1, x0=prettyx0,y0=prettyy0,z0=prettyz0)        
+      endif else begin
+         ;; this might need some work, but
+         ;; nice, generic, nbody plots are gonna be really hard
+         prettyx1 = x1
+         prettyy1 = y1
+         prettyz1 = z1
+         
+         ;; lack of pretty versions of x0, y0, z0 is a problem for tomorrow Jason
+      endelse
+         
       if ~keyword_set(astrom.userhopa) then begin
          radecnocompanion = exofast_astrom(astrom.bjdtdb, ss.star[starndx].ra.value+ss.astrom[i].raoffset.value,$
                                            ss.star[starndx].dec.value+ss.astrom[i].decoffset.value, $
@@ -1720,18 +1960,9 @@ for i=0L, ss.nastrom-1 do begin
                                            epoch=astrom.epoch,obspos=astrom.obspos, $
                                            au=ss.constants.au/ss.constants.meter, starpos=0d0)
          
-         ;; Photocenter in AU about the system barycenter
-         if ss.band[ss.astrom[i].bandndx].dilute.value eq 0d0 then begin
-            ;; If not diluted, it simplifies to the stellar position
-            prettystarpos = transpose([[prettyx1],[prettyy1],[prettyz1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
-         endif else begin
-            ;; Otherwise, must account for blending
-            ;; See https://arxiv.org/pdf/1807.09880.pdf, Appendix B
-            ;; ****check sign returned by exofast_getb2!!!****
-            prettystarpos = -[prettyx0[0,*],prettyy0[0,*],prettyz0[0,*]]*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au/phottobary        
-            ;; this breaks for multiple, bright planets (triple stars?)!!!
-            if ss.verbose and ss.nplanets gt 1 then printandlog, 'WARNING: multiple bright companions not supported!', ss.logname
-         endelse
+         ;; Photocenter in AU about the system barycenter (see above:
+         ;; blended photocenters are not supported)
+         prettystarpos = transpose([[prettyx1],[prettyy1],[prettyz1]])*ss.star[starndx].rstar.value*ss.constants.rsun/ss.constants.au 
          
          prettyradec = exofast_astrom(astrom.prettytime, ss.star[starndx].ra.value+ss.astrom[i].raoffset.value,$
                                       ss.star[starndx].dec.value+ss.astrom[i].decoffset.value, $
@@ -1794,7 +2025,6 @@ for i=0L, ss.nastrom-1 do begin
          eastdata = astrom.rhopa[0,*]*cos(astrom.rhopa[1,*])
          northdata = astrom.rhopa[0,*]*sin(astrom.rhopa[1,*])
          oplot, eastdata, northdata, psym=1
-stop
       endelse
 
 
@@ -1814,10 +2044,11 @@ if ss.debug or ss.verbose then printandlog, string(pars, determinant, -0.5d0*chi
 
 ;printandlog, string(pars, ss.planet.omegadeg.value, determinant, chi2, format='(' + strtrim(n_elements(pars)+3,2) + '(f0.8,x))'),ss.logname
 
-;; if this stop is triggered, you've found a bug!!
+;; if this triggers, you've found a bug!!
 if ~finite(chi2) then begin
-   printandlog, "At least one model has returned an undefined likelihood. This is a bug. At lYou've found a bug! Usually this is triggered by runaway parameters that are not constrained by the data or priors. Re-running with /DEBUG and /VERBOSE flags may help track it down, and please email jason.eastman@cfa.harvard.edu to fix the underlying problem.", ss.logname
-   stop
+   printandlog, "ERROR: chi2 is not finite. This is a bug! Usually triggered by runaway parameters not constrained by the data or priors. Re-running with /DEBUG and /VERBOSE flags may help track it down. Please report to jason.eastman@cfa.harvard.edu.", ss.logname
+   if ss.nthreads eq 1 then stop
+   return, !values.d_infinity
 endif
 
 return, chi2

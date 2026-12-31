@@ -364,7 +364,7 @@ burnndx = getburnndx(chi2,goodchains=goodchains)
 
 ymin = min(loglike,max=ymax)
 if ymin lt 0 then sign = ' + ' else sign = ' - '
-latex = textoidl('\Delta log(Like)') ; + sign + strtrim(abs(ymax),2)                                                                            
+latex = exofast_textoidl('\Delta log(Like)') ; + sign + strtrim(abs(ymax),2)                                                                            
 yminplot = min(loglike[burnndx:-1,goodchains],max=ymax)
 yminplot = -40+ymax
 ymaxplot = 0d0+ymax

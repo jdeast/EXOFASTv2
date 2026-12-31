@@ -83,6 +83,11 @@ bs = ar*cosi*(1d0-e^2)/(1d0-esinw)
 t14s = period/!dpi*asin(sqrt((1d0+p)^2 - bs^2)/(sini*ar))*$
       sqrt(1d0-e^2)/(1d0-esinw)
 
+if (ss.nbodyndx)[0] ne -1 then begin
+   t14 *= 3d0
+   t14s *= 3d0
+endif
+   
 ;; depth for each band in each transit
 noise = dblarr(ss.ntran)
 bandnames = strarr(ss.ntran)
@@ -192,7 +197,6 @@ for j=0, ss.ntran-1 do begin
                    ((dindgen(ninterp)/ninterp-(ninterp-1d0)/(2d0*ninterp))/$
                     1440d0*ss.transit[j].exptime)##(dblarr(npretty)+1d0)
       prettyflux = dblarr(npretty,ninterp) + 1d0
-
    endif else begin
       transitbjd = trandata.bjd
       modelflux = dblarr(npoints) + 1d0
@@ -209,6 +213,19 @@ for j=0, ss.ntran-1 do begin
 
       if ~ss.planet[i].fittran then continue
 
+      delvar, xyz2
+      match = [-1]
+      if ss.nbodyndx[0] ne -1 then begin
+         match = where(ss.nbodyndx eq (i+1))
+         if match[0] ne -1 then begin
+            timendx = *(*(ss.transit[j].transitptrs)).timendx
+            ;; heliocentric coordinates of this body
+            xyz2 = transpose([[transpose((*ss.nbodyxyz)[0,i+1,timendx]-(*ss.nbodyxyz)[0,0,timendx])],$
+                              [transpose((*ss.nbodyxyz)[1,i+1,timendx]-(*ss.nbodyxyz)[1,0,timendx])],$
+                              [transpose((*ss.nbodyxyz)[2,i+1,timendx]-(*ss.nbodyxyz)[2,0,timendx])]])
+         endif
+      endif
+      
       ;; calculate the model for this planet at a high, regular cadence
       prettytmpflux = (exofast_tran(prettytime, $
                                     ss.planet[i].i.value[ndx] + ss.transit[j].tiv.value[ndx], $
@@ -229,6 +246,7 @@ for j=0, ss.ntran-1 do begin
                                     beam=ss.planet[i].beam.value[ndx],$
                                     tc=ss.planet[i].tc.value[ndx],$
                                     rstar=ss.star[ss.planet[i].starndx].rstar.value[ndx]/AU,$
+                                    xyz2=xyz2,$
                                     au=au,$
                                     c=ss.constants.c/ss.constants.au*ss.constants.day) - 1d0) 
       prettytmpflux = reform(prettytmpflux,npretty,ninterp)
@@ -254,6 +272,7 @@ for j=0, ss.ntran-1 do begin
                               beam=ss.planet[i].beam.value[ndx],$
                               tc=ss.planet[i].tc.value[ndx],$
                               rstar=ss.star[ss.planet[i].starndx].rstar.value[ndx]/AU,$
+                              xyz2=xyz2,$
                               au=au,$
                               c=ss.constants.c/ss.constants.au*ss.constants.day) - 1d0) 
       tmpflux = reform(tmpflux,n_elements(trandata.bjd),ninterp)
@@ -282,6 +301,11 @@ for j=0, ss.ntran-1 do begin
       prettyflux = total(prettyflux,2)/ninterp
    endif
 
+   if ss.nbodyndx[0] ne -1 then begin
+      prettytime = trandata.bjd
+      prettyflux = modelflux
+   endif      
+   
    time = trandata.bjd - t0
    prettytime -= t0
    oplot, time, modelflux + trandata.residuals, psym=8, symsize=symsize
@@ -328,7 +352,7 @@ for jj=0L, 1 do begin
    endelse
 
    for i=0L, ss.nplanets-1 do begin
-      
+
       use = where(mapping[i,*],nlc)
       if nlc eq 0 then continue
 
@@ -371,19 +395,35 @@ for jj=0L, 1 do begin
       for j=0, ss.ntran-1 do begin
          
          if ~mapping[i,j] then continue
+
+         delvar, xyz2
+         match = [-1]
+         if ss.nbodyndx[0] ne -1 then begin
+            match = where(ss.nbodyndx eq (i+1))
+            if match[0] ne -1 then begin
+               timendx = *(*(ss.transit[j].transitptrs)).timendx
+               ;; heliocentric coordinates of this body
+               xyz2 = transpose([[transpose((*ss.nbodyxyz)[0,i+1,timendx]-(*ss.nbodyxyz)[0,0,timendx])],$
+                                 [transpose((*ss.nbodyxyz)[1,i+1,timendx]-(*ss.nbodyxyz)[1,0,timendx])],$
+                                 [transpose((*ss.nbodyxyz)[2,i+1,timendx]-(*ss.nbodyxyz)[2,0,timendx])]])
+               prettytime = (*ss.nbodytimes)[timendx]
+               npretty = n_elements(prettytime)
+            endif
+         endif
          
          trandata = (*(ss.transit[j].transitptrs)) 
          band = ss.band[ss.transit[j].bandndx]
          npoints = n_elements(trandata.bjd)
          
          ninterp = ss.transit[j].ninterp
+         ;; need to add points for nbody code!
          if ninterp gt 1 then begin
             transitbjd = trandata.bjd#(dblarr(ninterp)+1d0) + $
                          ((dindgen(ninterp)/ninterp-(ninterp-1d0)/(2d0*ninterp))/$
                           1440d0*ss.transit[j].exptime)##(dblarr(npoints)+1d0)
             modelflux = dblarr(npoints,ninterp) + 1d0
-            prettytmptime = t_eclipse[i] - duration[i] + (2d0*duration[i])*dindgen(npretty)/(npretty-1d0)
             
+            prettytmptime = t_eclipse[i] - duration[i] + (2d0*duration[i])*dindgen(npretty)/(npretty-1d0)            
             prettytime = prettytmptime#(dblarr(ninterp)+1d0) + $
                          ((dindgen(ninterp)/ninterp-(ninterp-1d0)/(2d0*ninterp))/$
                           1440d0*ss.transit[j].exptime)##(dblarr(npretty)+1d0)
@@ -392,8 +432,10 @@ for jj=0L, 1 do begin
          endif else begin
             transitbjd = trandata.bjd
             modelflux = dblarr(npoints) + 1d0
-            prettytime = t_eclipse[i] - duration[i] + (2d0*duration[i])*dindgen(npretty)/(npretty-1d0)
-            prettyflux = dblarr(npretty) + 1d0
+            if match[0] eq -1 then begin               
+               prettytime = t_eclipse[i] - duration[i] + (2d0*duration[i])*dindgen(npretty)/(npretty-1d0)
+               prettyflux = dblarr(npretty) + 1d0
+            endif
          endelse
          
          ;; calculate the model for this planet at a high, regular cadence
@@ -416,6 +458,7 @@ for jj=0L, 1 do begin
                                        beam=ss.planet[i].beam.value[ndx],$                                      
                                        tc=ss.planet[i].tc.value[ndx],$
                                        rstar=ss.star[ss.planet[i].starndx].rstar.value[ndx]/AU,$
+                                       xyz2=xyz2,$
                                        au=au,$
                                        c=ss.constants.c/ss.constants.au*ss.constants.day) - 1d0) 
          prettytmpflux = reform(prettytmpflux,npretty,ninterp)
@@ -441,6 +484,7 @@ for jj=0L, 1 do begin
                                  beam=ss.planet[i].beam.value[ndx],$
                                  tc=ss.planet[i].tc.value[ndx],$
                                  rstar=ss.star[ss.planet[i].starndx].rstar.value[ndx]/AU,$
+                                 xyz2=xyz2,$
                                  au=au,$
                                  c=ss.constants.c/ss.constants.au*ss.constants.day) - 1d0) 
          tmpflux = reform(tmpflux,n_elements(trandata.bjd),ninterp)
@@ -462,6 +506,11 @@ for jj=0L, 1 do begin
          ;; fold on period, centered at eclipse, convert to hours
          time = exofast_mod(trandata.bjd-(t_eclipse[i] + ss.transit[j].ttv.value[ndx]),ss.planet[i].period.value[ndx],/negative)*24d0        
          prettytime = (prettytime - (t_eclipse[i] + ss.transit[j].ttv.value[ndx]))*24d0
+
+         if ss.nbodyndx[0] ne -1 then begin
+            prettytime = time
+            prettyflux = modelflux
+         endif
          
          factor = nlc - total(mapping[i,0:j])
          oplot, time, modelflux + trandata.residuals + spacing*factor, psym=8, symsize=symsize
@@ -608,6 +657,12 @@ for jj=0L, 2 do begin
             oplot, phasetime-ss.planet[i].period.value[ndx]*24d0, residuals + modelflux, psym=8, symsize=symsize
          endif
 
+         if ss.nbodyndx[0] ne -1 then begin
+            prettyphasetime = phasetime
+            prettymodelflux = modelflux
+            prettysorted = sort(prettyphasetime)
+         endif
+         
          oplot, prettyphasetime[prettysorted], prettymodelflux[prettysorted], thick=2, color=red, linestyle=0
          if jj eq 2 then begin
             oplot, prettyphasetime[prettysorted]+ss.planet[i].period.value[ndx]*24d0, prettymodelflux[prettysorted], thick=2, color=red, linestyle=0

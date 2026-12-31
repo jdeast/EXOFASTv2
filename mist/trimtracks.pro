@@ -37,6 +37,38 @@ for i=0, nfiles-1 do begin
    eep = dindgen(n_elements(rstar))+1d0
    ageweight = deriv(age,eep) ;; d(EEP)/d(Age) to transform the uniform EEP prior to a uniform Age prior 
 
+
+   ;; this is a stub that could implement model covariances
+   if 0 then begin
+   ;; compute the local jacobian for model covariances
+   dmstar = 0.01 ;; solar masses
+   dinitfeh = 0.001 dex
+   deep = 0.1 ;; EEP
+
+   ;; compute rstar/teff/feh/age/mass at initmass+dmstar, initfeh, eep)
+   drstar_dmstar = (rstar-mistrstar0)/dmstar
+   dteff_dmstar = (teff-mistteff0)/dmstar
+   dfeh_dmstar = (feh-feh0)/dmstar
+   dage_dmstar = (age-age0)/dmstar
+   dmass_dmstar = (mass-mass0)/dmstar
+
+   ;; compute rstar/teff/feh/age/mass at initmass, initfeh+dinitfeh, eep)
+   drstar_dinitfeh = (rstar-rstar0)/dinitfeh
+   dteff_dinitfeh = (teff-mistteff0)/dinitfeh
+   dfeh_dinitfeh = (feh-feh0)/dinitfeh
+   dage_dinitfeh = (age-age0)/dinitfeh
+   dmass_dinitfeh = (mass-mass0)/dinitfeh
+
+   ;; compute rstar/teff/feh/age/mass at initmass, initfeh, eep + deep)
+   drstar_deep = (rstar-rstar0)/deep
+   dteff_deep = (teff-mistteff0)/deep
+   dfeh_deep = (feh-feh0)/deep
+   dage_deep = (age-age0)/deep
+   dmass_deep = (mass-mass0)/deep
+   endif
+ 
+   
+   
    ;; structure better?
 ;   track = create_struct('age',age,'rstar',rstar,'teff',teff,'feh',feh,'mass',mass)
    track = transpose([[age],[rstar],[teff],[feh],[ageweight],[mass]])

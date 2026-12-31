@@ -33,11 +33,19 @@
 ; 
 ;  2023/08 -- Public release -- Jason Eastman
 ;  2024/06 -- Bug fix for 5th order term in mass
+;  2026/08 -- Bug fix for [Fe/H] f term (multiply, not add) in radius
+;             NOTE: the sign of f is wrong in the 2015 paper,
+;             corrected in the 2016 erratum (it was always right here,
+;             but almost reverted in this edit)
 ;-
 pro massradius_mann, ks0, mstar, rstar, feh=feh, $
                      sigma_rstar=sigma_rstar, sigma_mstar=sigma_mstar,$
-                     distance=distance
+                     distance=distance, $
+                     mstar_floor=mstar_floor, rstar_floor=rstar_floor
 
+if n_elements(rstar_floor) eq 0 then rstar_floor = -1
+if n_elements(mstar_floor) eq 0 then mstar_floor = -1
+  
 ;; compute the absolute magnitude if given the apparent magnitude
 if n_elements(distance) eq 0 then begin
    ks = ks0
@@ -47,33 +55,37 @@ endelse
 
 ;; Mann+ 2015 to get Rstar
 if n_elements(feh) eq 0 then begin
+   if rstar_floor eq -1 then rstar_floor = 0.0289d0
    ;; eq 4, table 1
    ai = [1.9515d0, -0.3520d0, 0.01680d0]            
    rstar = total(ai*ks^dindgen(3))
-   sigma_rstar = rstar*0.0289d0
+   sigma_rstar = rstar*rstar_floor
 endif else begin
-   ;; eq 5, table 1
+   if rstar_floor eq -1 then rstar_floor = 0.027d0
+   ;; eq 5, table 1 -- see erratum 2016 for f sign correction!
    ai = [1.9305d0, -0.3466d0, 0.01647d0,0.04458d0] 
-   rstar = total(ai[0:2]*ks^dindgen(3)) + ai[3]*feh
-   sigma_rstar = rstar*0.027d0
+   rstar = total(ai[0:2]*ks^dindgen(3)) *(1d0+ ai[3]*feh)
+   sigma_rstar = rstar*rstar_floor
 endelse
 
 ;; Mann+ 2019 to get mass
 zp = 7.5d0
 if n_elements(feh) eq 0 then begin
+   if mstar_floor eq -1 then mstar_floor = 0.020d0
    ;; eq 4, table 6 (n=5)
    bi = [-0.642d0,-0.208d0,-8.43d-4,7.87d-3,1.42d-4,-2.13d-4]
    mstar = 10d0^total(bi*(ks-zp)^dindgen(6))
-   sigma_mstar = mstar*0.020d0
+   sigma_mstar = mstar*mstar_floor
 endif else begin
+   if mstar_floor eq -1 then mstar_floor = 0.021d0
    ;; eq 5, table 6 (n=5)
    bi = [-0.647d0,-0.207d0,-6.53d-4,7.13d-3,1.84d-4,-1.6d-4]
    f = -0.0035d0
    mstar = (1d0+feh*f)*10d0^total(bi*(ks-zp)^dindgen(6))
-   sigma_mstar = mstar*0.021d0
+   sigma_mstar = mstar*mstar_floor
 endelse
 
-;; mann 2015 relation (not nearly as good)
+;; mann 2015 mass relation (not nearly as good)
 ;bi = [0.5858d0, 0.3872d0, -0.1217d0, 0.0106d0, -2.7262d-4] 
 ;mstar = bi[0] + bi[1]*ks + bi[2]*ks^2 + bi[3]*ks^3 + bi[4]*ks^4
 ;sigma_mstar = mstar*0.018d0

@@ -41,7 +41,9 @@ endif else if n_elements(ra) eq 1 and n_elements(dec) eq 1 then begin
 endif else message, 'must specify either RA and DEC or OBJECT'
 
 if float(!version.release) ge 8.5 then begin
-   output =  strsplit(string(wget(url,/buffer)),string(10B),/extract)
+   ;; regardless of version, IDL still tries to compile wget and fails.
+   ;; Trick IDL's name resolution by obfuscating it through call_function
+   output =  strsplit(string(call_function('wget',url,/buffer)),string(10B),/extract)
 endif else begin
    cmd = "curl '" + url + "'"
    spawn, cmd, output

@@ -144,7 +144,7 @@ repeat begin
 endrep until periods[np-1L] ge maxperiod
 
 chi2 = dblarr(np)
-pars = dblarr(7,np)
+pars = dblarr(8,np)
 
 minchi2 = !values.d_infinity
 
@@ -175,7 +175,7 @@ if keyword_set(plot) then begin
       red = '0000ff'x
    endelse
    
-    plot, periods, chi2, xtitle='Period (days)',ytitle=textoidl('\chi^2'),/xlog,/xstyle,/ystyle
+    plot, periods, chi2, xtitle='Period (days)',ytitle=exofast_textoidl('\chi^2'),/xlog,/xstyle,/ystyle
     oplot, periods[best],chi2[best],color=red,psym=1
 
     if keyword_set(psname) then begin

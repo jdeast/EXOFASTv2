@@ -29,8 +29,7 @@ function getgridpoint, grid, value, box=box
 end
 
 
-;; BLEND is an NSTARSxNBANDS boolean specifying which stars each magnitude applies to
-
+;; SEDDEBLEND is an NSTARSxNBANDS boolean specifying which stars each magnitude applies to
 function deblend, teff, logg, feh, av, distance, lstar, bands, redo=redo, logname=logname
 
 nstars = n_elements(teff)
@@ -52,11 +51,10 @@ if n_elements(teffgrid) eq 0 or keyword_set(redo) then begin
    restore, filepath('mist.sed.grid.idl', root_dir=getenv('EXOFAST_PATH'),subdir=['sed','mist'])
    for i=0L, nbands-1 do begin
       
-
       match = (where(claretname eq bands[i]))[0]
       filename = filepath(mistname[match] + '.idl', root_dir=getenv('EXOFAST_PATH'),subdir=['sed','mist'])
       if match[0] eq -1 or not file_test(filename) then begin
-         print, bands[i] + ' not supported, remove or comment out from ' + sedfile
+         print, bands[i] + ' not supported, remove or comment out from SEDFILE, remove BAND from SEDDEBLEND array, or use the SEDFILE based SED model'
          stop
       endif
       restore, filename ;; this contains bcarray and filterproperties

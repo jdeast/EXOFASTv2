@@ -1,8 +1,19 @@
 ;; The SED constrains Teff, logg, [Fe/H], Extinction, and (Rstar/Distance)^2
-function exofast_multised,teff, logg, feh, av, distance, lstar, errscale, sedfile, alpha=alpha, debug=debug, psname=psname, range=range, specphotpath=specphotpath, logname=logname,redo=redo,blend0=blend0,rstar=rstar, sperrscale=sperrscale,spzeropoint=spzeropoint, verbose=verbose, computesynk=computesynk, synk=synk, lsun=lsun, pc=pc, rsun=rsun
-
+function exofast_multised,teff, logg, feh, av, distance, lstar, errscale, sedfile, $
+                          alpha=alpha, $
+                          debug=debug, verbose=verbose, psname=psname, $
+                          range=range, specphotpath=specphotpath, logname=logname,$
+                          redo=redo,blend0=blend0,$
+                          rstar=rstar, $
+                          sperrscale=sperrscale,spzeropoint=spzeropoint, $
+                          computesynk=computesynk, synk=synk,$
+                          lsun=lsun, pc=pc, rsun=rsun, $
+                          whitedwarf=whitedwarf, $
+                          seddeblend=seddeblend, dilute=dilute, transit_filter_names=transit_filter_names0, sed_frac_uncertainty=sed_frac_uncertainty,model_dilute=model_dilute, starndx=starndx0, fitdilute=fitdilute
 
 nstars = n_elements(teff)
+
+if n_elements(whitedwarf) ne nstars then whitedwarf = bytarr(nstars)
 
 if n_elements(alpha) eq 0 then alpha = dblarr(nstars) $
 else if n_elements(alpha) ne nstars then message, 'TEFF and ALPHA must have the same number of elements'
@@ -13,17 +24,29 @@ if n_elements(distance) ne nstars then message, 'TEFF and DISTANCE must have the
 if n_elements(lstar) ne nstars then message, 'TEFF and LSTAR must have the same number of elements'
 ;if n_elements(errscale) ne nstars then message, 'TEFF and ERRSCALE must have the same number of elements'
 if n_elements(specphotpath) eq 0 then specphotpath=''
+if n_elements(computesynk) eq 0 then computesynk = bytarr(nstars)
+if n_elements(computesynk) eq 1 then computesynk = bytarr(nstars) + keyword_set(computesynk)
+if n_elements(computesynk) ne nstars then message, "COMPUTESYNK must have 0, 1, or NSTARS elements"
+if n_elements(sed_frac_uncertainty) eq 0 then sed_frac_uncertainty=0.02d0
+
 
 ;; store the atmosphere grids in memory to avoid expensive disk IO at each step
-common multised_block, wavelength, nwaves, kapv, kapp1, mag, errmag, flux, errflux, blend, sedbands, weff, widtheff, nbands, filter_curves, nspecfiles, labels, spectrophotometry, specblend, filter_curve_sum, zero_point=zero_point,dlambda, kfilter, kfilter_sum
+common multised_block, wavelength, nwaves, kapv, kapp1, mag, errmag, flux, errflux, blend, sedbands, weff, widtheff, nbands, filter_curves, nspecfiles, labels, spectrophotometry, specblend, filter_curve_sum, zero_point=zero_point,dlambda, kfilter, kfilter_sum,transit_filters,starnames, starndx, transit_legend, transit_filter_names
 
 ;c=2.9979e14 ;; um/s
 if n_elements(pc) eq 0 then pc=3.0856776e18 ;; cm
 if n_elements(rsun) eq 0 then rsun=6.957e10 ;; cm
 if n_elements(lsun) eq 0 then lsun=3.828e33 ;; erg/s
+sedchi2=0d0
 
 ;; don't do this every time
-if n_elements(flux) eq 0 or keyword_set(redo) then begin
+if n_elements(flux) eq 0 or keyword_set(redo) then begin  
+   starnames = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z']
+
+   ntransits = n_elements(transit_filter_names0)
+   if n_elements(starndx0) ne 0 then starndx = starndx0 $
+   else starndx = lonarr(ntransits>1)
+   
    nwaves = 24000
    dlambda = 1d-3
    wavelength = dindgen(nwaves)*dlambda+0.1d ;; wavelength scale on which to interpolate
@@ -75,6 +98,36 @@ if n_elements(flux) eq 0 or keyword_set(redo) then begin
 
       endfor
    endif else nspecfiles=0
+   
+   ;; if we're deblending transits based on the SED, set it up here:
+   if ntransits gt 0 then begin
+      transit_filter_names = transit_filter_names0
+      transit_legend = strarr(ntransits)
+      transit_filters = replicate(readfilter("TESS",logname),ntransits)
+      for i=0L, ntransits-1 do begin
+         if not fitdilute[i] then continue
+         
+         filter = readfilter(transit_filter_names[i],logname)
+         if (size(filter))[2] eq 8 then begin
+            transit_filters[i] = filter
+         endif else begin
+            printandlog, "ERROR: " + filternames[i] + " not recognized",logname
+            printandlog, "  fix it or remove the transit from SEDDEBLEND array",logname
+            stop
+         endelse
+         
+         matchstar = where(seddeblend[i,*])
+         matchstar = matchstar[where(matchstar ne starndx[i])]
+         if n_elements(matchstar) eq 1 then begin
+            transit_legend[i] = transit_filter_names[i] + " " + starnames[starndx[i]] + ' - ' + starnames[matchstar]
+         endif else begin
+            transit_legend[i] = transit_filter_names[i] + " " + starnames[starndx[i]] + ' - (' + strjoin(starnames[matchstar],'+') + ")"
+         endelse
+         
+      endfor
+      
+      
+   endif
 
 endif
 
@@ -98,7 +151,7 @@ for j=0L, nstars-1 do begin
       logg1 = double(round(logg[j]*2d0))/2d0
       exofast_interp_model,teff[j],logg1[j],feh[j],wavelength,lamflam1temp,alpha=alpha[j],/next, interpfiles=interpfiles
    endif else begin
-      exofast_interp_model3d,teff[j],logg[j],feh[j],wavelength,lamflam1temp,alpha=alpha[j],/next, interpfiles=interpfiles, logname=logname, verbose=verbose
+      exofast_interp_model3d,teff[j],logg[j],feh[j],wavelength,lamflam1temp,alpha=alpha[j],/next, interpfiles=interpfiles, logname=logname, verbose=verbose, whitedwarf=whitedwarf[j]
    endelse
 
    ;; interpolation failed, skip
@@ -123,6 +176,48 @@ for j=0L, nstars-1 do begin
    endif
    
 endfor
+
+;; TODO: I need to pass starndx
+;; transit_filters needs to be just the ones we're deblending against
+
+;; add a penalty for the transit deblending
+;; this will work both ways: constrain the SED in the transit bands,
+;; and constrain the planet radius from dilution
+ntransits = n_elements(transit_filters)
+if ntransits gt 0 then begin
+   model_dilute = dblarr(ntransits)
+   modelflux = dblarr(ntransits,nstars)
+   deblend_uncertainty = dblarr(ntransits)
+   for i=0L, ntransits-1 do begin
+
+      if not fitdilute[i] then continue
+      
+      for j=0L, nstars-1 do $
+         modelflux[i,j] = total(sed[j,*]*transit_filters[i].transmission)/transit_filters[i].filter_sum 
+
+      F1 = modelflux[i,starndx[i]]
+      companions = where(seddeblend[i,*])
+      companions = companions[where(companions ne starndx[i])]
+      F2 = total(modelflux[i,companions])
+      model_dilute[i] = F2/(F1+F2)
+      
+      ;; propagate fractional error in each SED to the uncertainty in deblending
+      sigma_f1 = sed_frac_uncertainty*f1
+      sigma_f2 = sed_frac_uncertainty*f2
+      dddf1 = f2/((f1+f2)^2) ;; d(dilute)/d(F1)
+      dddf2 = -f1/((f1+f2)^2) ;; d(dilute)/d(F2)
+      deblend_uncertainty[i] = sqrt((dddf1*sigma_f1)^2 + (dddf2*sigma_f2)^2)
+
+      ;; we have an uncertainty of 2%
+      dilutechi2 = ((dilute[i] - model_dilute[i])/(deblend_uncertainty[i]))^2
+      sedchi2 += dilutechi2
+
+      if keyword_set(verbose) then begin
+         printandlog, "SED " + transit_filter_names[i] + " model dilution = " + strtrim(model_dilute[i],2) + ', dilution parameter: ' + strtrim(dilute[i],2),logname
+         printandlog, "SED " + transit_filter_names[i] + " deblending penalty: " + strtrim(dilutechi2,2), logname
+      endif
+   endfor
+endif
 
 ;; compute the blended flux in each band
 modelfluxpos = dblarr(nbands)
@@ -150,10 +245,6 @@ for j=0L, nstars-1 do begin
    endfor
 endfor
 
-;stop
-
-sedchi2=0d0
-
 ;; chi2 from broad band photometry
 relative = where(modelfluxneg ne 0,complement=absolute)
 
@@ -161,37 +252,14 @@ relative = where(modelfluxneg ne 0,complement=absolute)
 if absolute[0] ne -1 then sedchi2 += exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2)
 if relative[0] ne -1 then sedchi2 += exofast_like(mag[relative]+2.5d0*alog10(modelfluxpos[relative]/modelfluxneg[relative]),0d0,errmag[relative]*errscale,/chi2)
 
-if ~finite(sedchi2) then stop
-
-if 0 then begin
-if randomu(seed) lt 0.03 then $
-print, teff, logg, feh, av, distance, lstar,$
-       errscale,$
-       spzeropoint[0], sperrscale[0],$
-       spzeropoint[1], sperrscale[1],$
-       total(((flux[absolute]-modelfluxpos[absolute])/errflux[absolute]*errscale)^2),$
-       total((((*specphotflux[0])-(*spectrophotometry[0])[*,1]*(1d0+spzeropoint[0]))/((*spectrophotometry[0])[*,2]*sperrscale[0]*(1d0+spzeropoint[0])))^2),$
-       total((((*specphotflux[1])-(*spectrophotometry[1])[*,1]*(1d0+spzeropoint[1]))/((*spectrophotometry[1])[*,2]*sperrscale[1]*(1d0+spzeropoint[1])))^2),$
-       exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2),$
-       exofast_like((*specphotflux[0])-(*spectrophotometry[0])[*,1]*(1d0+spzeropoint[0]),0d0,(*spectrophotometry[0])[*,2]*sperrscale[0]*(1d0+spzeropoint[0]),/chi2),$
-       exofast_like((*specphotflux[1])-(*spectrophotometry[1])[*,1]*(1d0+spzeropoint[1]),0d0,(*spectrophotometry[1])[*,2]*sperrscale[1]*(1d0+spzeropoint[1]),/chi2),$
-       exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2)+$
-       exofast_like((*specphotflux[0])-(*spectrophotometry[0])[*,1]*(1d0+spzeropoint[0]),0d0,(*spectrophotometry[0])[*,2]*sperrscale[0]*(1d0+spzeropoint[0]),/chi2)+$
-       exofast_like((*specphotflux[1])-(*spectrophotometry[1])[*,1]*(1d0+spzeropoint[1]),0d0,(*spectrophotometry[1])[*,2]*sperrscale[1]*(1d0+spzeropoint[1]),/chi2)
-endif
-
+if ~finite(sedchi2) then return, !values.d_infinity
 
 ;; chi2 from spectrophotometry
 for i=0L, nspecfiles-1 do begin
    specphotchi2 = exofast_like((*specphotflux[i])-(*spectrophotometry[i])[*,1]*(1d0+spzeropoint[i]),0d0,(*spectrophotometry[i])[*,2]*sperrscale[i]*(1d0+spzeropoint[i]),/chi2)
    sedchi2 += specphotchi2
-   ;print, i, specphotchi2, spzeropoint[i], sperrscale[i], sedchi2, exofast_like(flux[absolute]-modelfluxpos[absolute],0d0,errflux[absolute]*errscale,/chi2)
 endfor
 
-;print, sedchi2
-
-
-;debug=1
 if keyword_set(debug) or keyword_set(psname) eq 1 then begin
 
    ;; The Spectral Energy Distribution (black), with broad band
@@ -217,12 +285,12 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
       ytitle2 = exofast_textoidl('Res \sigma')
       
       symsize = 0.5
-      plotsym, 0, symsize, /fill, color=colors[3]
-      
+          
       position1 = [0.23, 0.40, 0.95, 0.95]    ;; data plot
       position2 = [0.23, 0.20, 0.95, 0.40]    ;; residual plot
       
    endif else begin
+      set_plot, 'X'
       device,window_state=win_state
       if win_state[5] eq 1 then wset, 5 $
       else window, 5, retain=2
@@ -230,11 +298,11 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
       xtitle = 'lambda (um)'
       ytitle = 'log(lambda F_lambda) (erg/s/cm^2)'
       symsize=1.5
-      plotsym, 0, symsize, /fill, color=colors[3]
       
       position1 = [0.07, 0.22, 0.97, 0.95]    ;; data plot
       position2 = [0.07, 0.07, 0.97, 0.22]    ;; residual plot
    endelse
+   plotsym, 0, symsize, /fill, color=colors[3]
    ncolors = n_elements(colors)
    
    ;; define the limits; plot the model flux
@@ -243,14 +311,11 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
    xmin = 0.1
    ymin = alog10(min([flux[absolute],flux[absolute]-errflux[absolute]])) ;,reform(atmospheres,n_elements(atmospheres))]))
    ymin = ymin < (alog10(min(max(sed,dim=2)))-1)
-
-;stop
    ymax = alog10(max([flux[absolute],flux[absolute]+errflux[absolute],total(sed,1)]))
 
    ;print, nspecfiles, teff, sperrscale[0], sperrscale[1], spzeropoint[0], spzeropoint[1], sedchi2
 
    if n_elements(range) eq 0 then range = dblarr(6) + !values.d_nan
-;   range[4:5] = [-3,3]
    if finite(range[0]) then xmin = range[0]
    if finite(range[1]) then xmax = range[1]
    if finite(range[2]) then ymin = range[2]
@@ -277,7 +342,6 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
 
       ;; plot atmospheres for each combination of blended stars 
       ;; except 1 and all, handled separately
-      starnames = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z']
       legendlabels = starnames[lindgen(nstars)]
       legendcolors = colors[(lindgen(nstars)+1) mod ncolors]
       
@@ -346,15 +410,63 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
       colorndx++
    endfor
 
-   ;; add the spectrophotometry to the legend
-   if nstars gt 1 or nspecfiles gt 0 then exofast_legend, legendlabels, textcolors=legendcolors,/top,/right,charsize=0.75
+   ;; overplot the transit blending data
+   if ntransits gt 0 then transit_colors=lonarr(ntransits)
+   for i=0L, ntransits-1 do begin
 
+      if not fitdilute[i] then continue     
+      color = colors[colorndx mod ncolors]
+      colorndx++
+      transit_colors[i]=color
+      
+      filter = transit_filters[i]
+
+      dilute_flux = modelflux[i,starndx[i]]*dilute[i]
+
+      ;; *** i'm not sure this is a general fix, but it works for TOI5906 ***
+      if starndx[i] eq 1 then dilute_flux_model = modelflux[i,starndx[i]]*(model_dilute[i]) $
+      else dilute_flux_model = modelflux[i,starndx[i]]*(1d0-model_dilute[i])
+
+      ;oplot, [filter.weff], [alog10(dilute_flux_model)], color=color
+      ;oplot, [filter.weff], [alog10(dilute_flux)], color=color
+
+      ;; plot the observed bands (red points with 2D error bars)
+      ;; oploterror has too many dependencies; do it myself
+      ;; x error bar (red points)
+      oplot, [filter.weff-filter.widtheff/2d0,filter.weff+filter.widtheff/2d0], alog10([dilute_flux,dilute_flux]), color=colors[1]
+      ebw = !d.y_vsize/100d0 ;; error bar width = 1% of device size
+      xy1 = convert_coord(filter.weff-filter.widtheff/2d0,alog10(dilute_flux),/to_device)
+      xy2 = convert_coord(filter.weff+filter.widtheff/2d0,alog10(dilute_flux),/to_device)
+      plots, [xy1[0],xy1[0]], [xy1[1]-ebw,xy1[1]+ebw], color=colors[1],/device
+      plots, [xy2[0],xy2[0]], [xy2[1]-ebw,xy2[1]+ebw], color=colors[1],/device
+
+      ;; y error bar (red points)
+      oplot, [filter.weff,filter.weff], alog10([dilute_flux*(1d0-deblend_uncertainty[i]),dilute_flux*(1d0+deblend_uncertainty[i])]), color=colors[1]
+      ebw = !d.x_vsize/100d0 ;; error bar width = 1% of device size
+      xy1 = convert_coord(filter.weff,alog10(dilute_flux*(1d0-deblend_uncertainty[i])),/to_device)
+      xy2 = convert_coord(filter.weff,alog10(dilute_flux*(1d0+deblend_uncertainty[i])),/to_device)
+      plots, [xy1[0]-ebw,xy1[0]+ebw], [xy1[1],xy1[1]], color=colors[1],/device
+      plots, [xy2[0]-ebw,xy2[0]+ebw], [xy2[1],xy2[1]], color=colors[1],/device
+
+      ;; blue points
+      plotsym, 0, symsize, color=colors[3]
+      oplot, [filter.weff],[alog10(dilute_flux_model)],psym=8 
+      
+      legendlabels = [legendlabels,transit_legend[i]]
+      legendcolors = [legendcolors,color]
+   endfor
+   
+   ;; add the spectrophotometry to the legend
+   if nstars gt 1 or nspecfiles gt 0 or ntransits gt 0 then exofast_legend, legendlabels, textcolors=legendcolors,/top,/right,charsize=0.75
+   
    ;; for the residuals in the lower panel
    residuals = dblarr(nbands)
    res_errhi = dblarr(nbands)
    res_errlo = dblarr(nbands)
    
    for i=0, nbands-1 do begin
+
+      plotsym, 0, symsize, /fill, color=colors[3]
 
       ;; plot model bands (blue filled circles)
       relative = where(blend[i,*] eq -1)
@@ -433,17 +545,15 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
    ;; plot a dashed line at 0
    oplot, [xmin,xmax], [0d0,0d0], linestyle=1,color=colors[1]
 
+   ymindevice = (convert_coord(xmin, ymin,/to_device))[1]
+   ymaxdevice = (convert_coord(xmin, ymax,/to_device))[1]
+   
    ;; plot the spectrophotometry residuals
    for i=0L, nspecfiles-1 do begin
       specres = -smooth(((*specphotflux[i])-(*spectrophotometry[i])[*,1]*(1d0+spzeropoint[i]))/((*spectrophotometry[i])[*,2]*sperrscale[i]),10)
 
       oplot, (*spectrophotometry[i])[*,0],$
              specres, color=specphotcolors[i]
-
-;      oplot, (*spectrophotometry[i])[*,0],$
-;             ((*specphotflux[i])-(*spectrophotometry[i])[*,1])/(*spectrophotometry[i])[*,2],$
-;             color=specphotcolors[i]
-
 
    endfor
 
@@ -466,7 +576,7 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
       if xy2[0] gt !d.x_size then xy2[0] = !d.x_size
       if xy2[1] lt 0 then xy2[1] = 0d0
       if xy2[1] gt !d.y_size then xy2[1] = !d.y_size
-      
+
       plots, [xy1[0],xy1[0]], [xy1[1]-ebw,xy1[1]+ebw], color=pointcolors[i],/device
       plots, [xy2[0],xy2[0]], [xy2[1]-ebw,xy2[1]+ebw], color=pointcolors[i],/device
       
@@ -477,6 +587,50 @@ if keyword_set(debug) or keyword_set(psname) eq 1 then begin
       xy2 = convert_coord(weff[i],res_errhi[i],/to_device)
       plots, [xy1[0]-ebw,xy1[0]+ebw], [xy1[1],xy1[1]], color=pointcolors[i],/device
       plots, [xy2[0]-ebw,xy2[0]+ebw], [xy2[1],xy2[1]], color=pointcolors[i],/device
+
+   endfor
+
+   ;; overplot the residuals for the transit dilutions
+   for i=0L, ntransits-1 do begin
+      if not fitdilute[i] then continue
+
+      filter = transit_filters[i]
+      
+      plotsym, 0, symsize, color=transit_colors[i]
+      residual = [dilute[i] - model_dilute[i]]/(deblend_uncertainty[i])
+      res_errlo = (dilute[i] - model_dilute[i] - deblend_uncertainty[i])/deblend_uncertainty[i]
+      res_errhi = (dilute[i] - model_dilute[i] + deblend_uncertainty[i])/deblend_uncertainty[i]
+      oplot, [filter.weff], residual, psym=8, color=transit_colors[i]
+
+      ;; x error bar
+      oplot, [filter.weff-filter.widtheff/2d0,filter.weff+filter.widtheff/2d0], [residual,residual], color=transit_colors[i]
+      ebw = !d.y_vsize/100d0 ;; error bar width = 1% of device size
+      xy1 = convert_coord(filter.weff-filter.widtheff/2d0,residual,/to_device)
+      xy2 = convert_coord(filter.weff+filter.widtheff/2d0,residual,/to_device)
+      
+      if xy1[0] lt 0 then xy1[0] = 0d0
+      if xy1[0] gt !d.x_size then xy1[0] = !d.x_size
+      if xy1[1] lt 0 then xy1[1] = 0d0
+      if xy1[1] gt !d.y_size then xy1[1] = !d.y_size
+      if xy2[0] lt 0 then xy2[0] = 0d0
+      if xy2[0] gt !d.x_size then xy2[0] = !d.x_size
+      if xy2[1] lt 0 then xy2[1] = 0d0
+      if xy2[1] gt !d.y_size then xy2[1] = !d.y_size
+
+      if xy1[1] lt ymaxdevice and xy1[1] gt ymindevice then begin
+         plots, [xy1[0],xy1[0]], [xy1[1]-ebw,xy1[1]+ebw], color=transit_colors[i],/device
+         plots, [xy2[0],xy2[0]], [xy2[1]-ebw,xy2[1]+ebw], color=transit_colors[i],/device
+         
+         ;; y error bar on residuals
+         oplot, [filter.weff,filter.weff], [residual-1,residual+1], color=transit_colors[i]
+         ebw = !d.x_vsize/100d0 ;; error bar width = 1% of device size
+         xy1 = convert_coord(filter.weff,res_errlo,/to_device)
+         xy2 = convert_coord(filter.weff,res_errhi,/to_device)
+         plots, [xy1[0]-ebw,xy1[0]+ebw], [xy1[1],xy1[1]], color=transit_colors[i],/device
+         plots, [xy2[0]-ebw,xy2[0]+ebw], [xy2[1],xy2[1]], color=transit_colors[i],/device
+         
+      endif
+
       
    endfor
    

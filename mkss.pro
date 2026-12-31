@@ -42,6 +42,7 @@ function mkss, priorfile=priorfile, $
                ;; SED model inputs
                fluxfile=fluxfile, mistsedfile=mistsedfile, $
                sedfile=sedfile, specphotpath=specphotpath,$
+               whitedwarf=whitedwarf,$
                noavprior=noavprior,$
                fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
                fehsedfloor=fehsedfloor, oned=oned,$
@@ -52,13 +53,15 @@ function mkss, priorfile=priorfile, $
                massloss=massloss,massemfloor=massemfloor,$
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
                rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+               mstaremfloor=mstaremfloor,model_covar=model_covar,$
                ;; BEER model inputs
                fitthermal=fitthermal, fitellip=fitellip, $
-               fitreflect=fitreflect, fitphase=fitphase,$
+               fitreflect=fitreflect, fitphase=fitphase, $
                fitbeam=fitbeam, derivebeam=derivebeam, $
                ;; star inputs
                nstars=nstars, starndx=starndx, $
                seddeblend=seddeblend, fitdilute=fitdilute, $
+               planetndx=planetndx,transit_star_ndx=transit_star_ndx0,$
                ;; planet inputs
                nplanets=nplanets, $
                fittran=fittran,fitrv=fitrv,$
@@ -66,6 +69,7 @@ function mkss, priorfile=priorfile, $
                circular=circular, tides=tides, $
                alloworbitcrossing=alloworbitcrossing,$
                chen=chen, i180=i180,$
+               search_period_alias=search_period_alias,$
                ;; RV inputs
                fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch, $
                ;; transit inputs
@@ -75,7 +79,15 @@ function mkss, priorfile=priorfile, $
                rejectflatmodel=rejectflatmodel,$
                noprimary=noprimary, requiresecondary=requiresecondary,$
                fitspline=fitspline, splinespace=splinespace, $
+               fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
                fitramp=fitramp, fitwavelet=fitwavelet, $            
+               ;; linking inputs
+               star_bound=star_bound0, link_orbit=link_orbit0,$
+               planet_is_star=planet_is_star0, $
+               ;; misc inputs
+               extrachi2func=extrachi2func,$
+               ;; nbody inputs
+               nbody=nbody,$
                ;; reparameterization inputs
                fitlogmp=fitlogmp,$
                fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
@@ -121,6 +133,18 @@ endif else begin
    return, -1
 endelse
 
+if n_elements(whitedwarf) eq 0 then begin
+   whitedwarf = bytarr(nstars)
+endif else if n_elements(whitedwarf) eq 1 then begin
+   whitedwarf = bytarr(nstars) + keyword_set(whitedwarf)
+endif else if n_elements(whitedwarf) eq nstars then begin
+   ;; do nothing, good as is
+endif else begin
+   printandlog, 'WHITEDWARF must have 0, 1, or NSTARS elements', logname
+   badstart = 1
+   return, -1
+endelse
+
 if n_elements(massloss) eq 0 then begin
    massloss = bytarr(nstars)
 endif else if n_elements(massloss) eq 1 then begin
@@ -132,7 +156,9 @@ endif else begin
    badstart = 1
    return, -1   
 endelse
-   
+
+if n_elements(extrachi2func) eq 0 then extrachi2func = ''
+
 if n_elements(parsec0) eq 0 then begin
    ;; don't use PARSEC by default
    parsec = bytarr(nstars)
@@ -248,6 +274,110 @@ endif else begin
    return, -1
 endelse
 
+if n_elements(nbody) eq 0 then begin
+   ;; not set, don't use NBODY
+   nbodyndx = [-1]
+endif else if n_elements(nbody) ge 3 then begin
+   ;; a 3+ element array, use it directly
+   ;; do some error checking
+   if max(nbody) gt nplanets or min(nbody) lt 0 or max(histogram(nbody)) gt 1 then begin
+      printandlog, 'NBODY be an array of indicies. Duplicates or indices out of bounds are not allowed'
+      badstart=1
+      return, -1
+   endif
+   nbodyndx = nbody
+endif else if keyword_set(nbody) then begin
+   ;; set as a keyword; central star and all planets
+   nbodyndx = indgen(nplanets+1)
+endif else begin
+   ;; invalid
+   printandlog, 'NBODY must be a keyword or an 3+ element array of indices'
+   badstart=1
+   return, -1
+endelse
+
+if (n_elements(star_bound0)) eq 0 or (nstars eq 1) then begin
+   ;; not set (all stars unbound)
+   star_bound = -1
+endif else if n_elements(star_bound0) eq 1 then begin
+   ;; set as a keyword (all stars are bound)
+   if keyword_set(star_bound0) then begin
+      star_bound = lonarr(2,nstars-1)
+      star_bound[0,*] = lindgen(nstars-1)+1
+   endif else star_bound = -1
+endif else begin
+   ;; user supplied; make sure it's legal
+   sz = size(star_bound0)
+   maxstar = max(star_bound,min=minstar)
+   if (sz[1] ne 2) or (sz[0] gt 2) or $
+      (maxstar gt nstars-1) or $
+      (minstar lt 0) then begin
+      printandlog, 'STAR_BOUND be a 2xN array of indicies into the star array',logname
+      badstart=1
+      return, -1
+   endif
+   star_bound = star_bound0
+endelse
+
+if (n_elements(link_orbit0)) eq 0 or (nplanets le 1) then begin
+   ;; not set (all stars unbound)
+   link_orbit = -1
+endif else if n_elements(link_orbit0) eq 1 then begin
+   ;; set as a keyword (both orbits are linked)
+   if nplanets ne 2 then begin
+      printandlog, 'LINK_ORBIT cannot be set as a keyword with more than 2 planets',logname
+      badstart=1
+      return, -1
+   endif  
+   if keyword_set(link_orbit0) then begin
+      link_orbit = [1,0]
+   endif else link_orbit = -1
+endif else begin
+   ;; user supplied; make sure it's legal
+   sz = size(link_orbit0)
+   maxplanet = max(link_orbit0,min=minplanet) 
+   if (sz[1] ne 2) or (sz[0] gt 2) or $
+      (maxplanet gt nplanets-1) or $
+      (minplanet lt 0) then begin
+      printandlog, 'LINK_ORBIT be a 2xN array of indicies into the planet array',logname
+      badstart=1
+      return, -1
+   endif
+   link_orbit = link_orbit0
+endelse
+
+if (n_elements(planet_is_star0) eq 0) or (nplanets eq 0) or (nstars le 1) then begin
+   ;; not set (all stars unbound)
+   planet_is_star = -1
+endif else if n_elements(planet_is_star) eq 1 then begin
+   ;; set as a keyword (planet is star B)
+   if nplanets ne 1 or nstars ne 2 then begin
+      printandlog, 'PLANET_IS_STAR cannot be set as a keyword without 1 planet and 2 stars',logname
+      badstart=1
+      return, -1
+   endif  
+   if keyword_set(planet_is_star0) then begin
+      planet_is_star = [1,0]
+   endif else planet_is_star = -1
+endif else begin
+   ;; user supplied; make sure it's legal
+   sz = size(planet_is_star0)
+   maxplanet = max(planet_is_star0[0,*])
+   maxstar = max(planet_is_star0[1,*])   
+   minndx = min(planet_is_star0)
+   if (sz[1] ne 2) or (sz[0] gt 2) or $
+      (maxplanet gt nplanets-1) or $
+      (maxstar gt nstars-1) or $
+      (minndx lt 0) then begin
+      printandlog, 'PLANET_IS_STAR be a 2xN array of indicies into the star/planet array',logname
+      printandlog, 'PLANET_IS_STAR[0,*] cannot exceed nplanets-1',logname
+      printandlog, 'PLANET_IS_STAR[1,*] cannot exceed nstars-1',logname
+      badstart=1
+      return, -1
+   endif
+   planet_is_star = planet_is_star0
+endelse
+     
 if n_elements(fbolsedfloor) eq 0 then fbolsedfloor = 0.024d0
 if n_elements(teffsedfloor) eq 0 then teffsedfloor = 0.020d0
 if n_elements(fehsedfloor) eq 0 then fehsedfloor = 0d0
@@ -255,6 +385,7 @@ if n_elements(fehsedfloor) eq 0 then fehsedfloor = 0d0
 if n_elements(teffemfloor) eq 0 then teffemfloor = -1d0
 if n_elements(fehemfloor) eq 0 then fehemfloor = -1d0
 if n_elements(rstaremfloor) eq 0 then rstaremfloor = -1d0
+if n_elements(mstaremfloor) eq 0 then mstaremfloor = -1d0
 if n_elements(ageemfloor) eq 0 then ageemfloor = -1d0
 
 if n_elements(delay) eq 0 then delay = 0L $
@@ -290,6 +421,11 @@ if n_elements(chen) ne nplanets and n_elements(chen) gt 1 then begin
 endif
 if n_elements(i180) ne nplanets and n_elements(i180) gt 1 then begin
    printandlog, "I180 must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
+   badstart=1
+   return, -1
+endif
+if n_elements(search_period_alias) ne nplanets and n_elements(search_period_alias) gt 1 then begin
+   printandlog, "SEARCH_PERIOD_ALIAS must have NPLANETS (" + strtrim(nplanets,2) + ") elements",logname
    badstart=1
    return, -1
 endif
@@ -361,6 +497,13 @@ if n_elements(mistsedfile) eq 0 then mistsedfile = ''
 if n_elements(sedfile) eq 0 then sedfile = ''
 if n_elements(specphotpath) eq 0 then specphotpath = ''
 
+;; we only support MANNSYNMASS and MANNSYNRAD with the newest SED model
+if (total(mannsynmass) + total(mannsynrad) gt 0) and (sedfile eq '') then begin
+   printandlog, "MANNSYNMASS and MANNSYNRAD are only supported with the SEDFILE-based SED model", logname
+   badstart=1
+   return, -1
+endif
+
 if tranpath ne '' then begin
    tranfiles=file_search(tranpath,count=ntran)
    if ntran eq 0 then begin
@@ -372,6 +515,19 @@ endif else begin
    ntran = 0
    tranpath = ''
 endelse
+
+if n_elements(transit_star_ndx0) eq 0 then begin
+   transit_star_ndx = lonarr(ntran>1)
+endif else if n_elements(transit_star_ndx0) eq 1 then begin
+   transit_star_ndx = lonarr(ntran>1) + keyword_set(transit_star_ndx0)
+endif else if n_elements(transit_star_ndx0) eq ntran then begin
+   transit_star_ndx = transit_star_ndx0
+endif else begin
+   printandlog, "TRANSIT_STAR_NDX must have 0, 1, or NTRAN elements", logname
+   badstart=2
+   return, -1
+endelse
+
 
 if n_elements(noclaret) eq 1 then begin
    noclaret = bytarr(ntran>1) + keyword_set(noclaret)
@@ -453,6 +609,8 @@ if tranpath ne '' or astrompath ne '' then begin
          return, -1
       endif
    endfor
+   ;; bands with a transit (astrometry-only bands have no limb darkening)
+   if ntran gt 0 then tranbands = bands[0:ntran-1] else tranbands = ['']
    bands = bands[uniq(bands, sort(bands))]
    nband = n_elements(bands)
    if ~keyword_set(silent) then begin
@@ -481,7 +639,11 @@ endif
 ;; make sure the input make sense
 sz = size(seddeblend) 
 if total(seddeblend) gt 0 then begin
-   if nstars eq 1 then begin
+   if sedfile eq '' then begin
+      printandlog, 'SEDDEBLEND is only supported with the SEDFILE= SED model.',logname
+      badstart=1
+      return, -1
+   endif else if nstars eq 1 then begin
       ;; only 1 star, cannot compute dilution
       printandlog, 'SEDDEBLEND cannot be used with only one star.',logname
       printandlog, 'Either model multiple stars to model dilution according to their SEDs', logname
@@ -658,7 +820,26 @@ endif else if n_elements(splinespace) ne ntran then begin
    printandlog, 'SPLINESPACE must be an NTRANSITS element array', logname
    badstart=1
    return, -1
-endif ;; else: specified correctly by user, do nothing
+endif ;; else: specified correctly and fully by user, do nothing
+
+if n_elements(fitsubspline) eq 1 then  begin
+   fitsubspline = bytarr(ntran>1) + keyword_set(fitsubspline)
+endif else if n_elements(fitsubspline) ne ntran and n_elements(fitsubspline) ne 0 and ntran gt 0 then begin
+   printandlog, 'FITSUBSPLINE has ' + strtrim(n_elements(fitsubspline),2) + ' elements; must be an NTRANSITS (' + strtrim(ntran,2) + ') element array', logname
+   badstart=1
+   return, -1
+end
+if n_elements(fitsubspline) eq 0 then fitsubspline = bytarr(ntran>1) 
+
+if n_elements(subsplinespace) eq 0 then begin
+   subsplinespace = dblarr(ntran > 1) + 0.75d0
+endif else if n_elements(subsplinespace) eq 1 then begin
+   subsplinespace = dblarr(ntran>1) + subsplinespace
+endif else if n_elements(subsplinespace) ne ntran then begin
+   printandlog, 'SUBSPLINESPACE must be an NTRANSITS element array', logname
+   badstart=1
+   return, -1
+endif ;; else: specified correctly and fully by user, do nothing
 
 if n_elements(fitramp) eq 1 then  begin
    fitramp = bytarr(ntran>1) + keyword_set(fitramp)
@@ -680,6 +861,13 @@ end
 if n_elements(fitwavelet) eq 0 then begin
    if ntran gt 0 then fitwavelet = bytarr(ntran) $
    else fitwavelet = [0B]
+endif
+
+if n_elements(planetndx) eq 0 then planetndx = lonarr(ntran>1)
+if n_elements(planetndx) ne ntran and ntran gt 0 then begin
+   printandlog, "PLANETNDX must have NTRANSITS (" + strtrim(ntran,2) + ") elements",logname
+   badstart=1
+   return, -1
 endif
 
 ;; if RVPATH empty, don't use any telescope
@@ -742,6 +930,7 @@ if n_elements(fitlogmp) eq 0 then fitlogmp = bytarr(nplanets>1)
 
 if n_elements(chen) ne nplanets or nplanets eq 0 then chen = fittran xor fitrv
 if n_elements(i180) ne nplanets or nplanets eq 0 then i180 = bytarr(nplanets>1)
+if n_elements(search_period_alias) ne nplanets or nplanets eq 0 then search_period_alias = bytarr(nplanets>1)
 
 ;; by default, fit vcve, chord, and sign for transit only, eccentric fits
 if n_elements(fitvcve) ne nplanets or nplanets eq 0 then fitvcve = bytarr(nplanets>1) + !values.d_nan
@@ -833,27 +1022,6 @@ parameter = create_struct('value',value,$     ;; its numerical value
                           'fit', 0B,$         ;; If true, step in this parameter during the MCMC
                           'derive',1B)        ;; If true, quote this parameter in the final table
 
-null_parameter = create_struct('value',0L,$                  ;; its numerical value
-                               'prior',0d0,$                 ;; its prior value
-                               'priorwidth',!values.d_infinity,$ ;; its prior width (infinity => no constraint)
-                               'lowerbound',-!values.d_infinity,$ ;; values lower than this have zero likelihood
-                               'upperbound',!values.d_infinity,$  ;; values higher than this have zero likelihood
-                               'label','',$                       ;; what do I call it?
-                               'cgs',1d0,$                        ;; multiply value by this to convert to cgs units
-                               'scale',0d0,$                      ;; scale for amoeba
-                               'prior_new',ptr_new(/allocate_heap),$
-                               'latex','',$        ;; latex label for the latex table
-                               'userchanged',0B,$  ;; the user supplied a prior that impacts this parameter
-                               'description','',$  ;; a verbose description
-                               'unit','',$         ;; units ("Radians" triggers special angular behavior)
-                               'medvalue','',$     ;; median value
-                               'upper','',$        ;; upper error bar (68% confidence)
-                               'lower','',$        ;; lower error bar (68% confidence)
-                               'best',!values.d_nan,$ ;; best-fit parameter
-                               'fit', 0B,$            ;; If true, step in this parameter during the MCMC
-                               'derive',1B)           ;; If true, quote this parameter in the final table
-
-                          
 ;; define each parameter (derived, fitted, and ignored)
 logmstar = parameter
 logmstar.value = 0d0
@@ -1457,7 +1625,7 @@ bigomegadeg.label = 'bigomegadeg'
 bigomegadeg.cgs = !dpi/180d0
 bigomegadeg.derive=0B
 bigomegadeg.fit=0B
-if nastrom gt 0 then begin
+if nastrom gt 0 or n_elements(nbodyndx) ge 3 then begin
    lsinbigomega.fit=1B
    lcosbigomega.fit=1B
    bigomegadeg.derive=1B
@@ -1777,6 +1945,16 @@ period.description = 'Period'
 period.latex = 'P'
 period.label = 'Period'
 if nplanets eq 0 then period.derive=0
+
+alias = parameter
+alias.unit = ''
+alias.description = 'Alias'
+alias.latex = 'Alias'
+alias.label = 'alias'
+alias.value = 1d0
+alias.scale = 5d0
+alias.fit = 0
+alias.derive = 0
 
 a = parameter
 a.unit = 'AU'
@@ -2257,7 +2435,8 @@ planet = create_struct($
          logK.label,logk,$              ;; RV parameters
          p.label,p,$              ;; Primary Transit parameters
          ar.label,ar,$
-         delta.label,delta)
+         delta.label,delta,$
+         alias.label,alias)
 
 ;; compute a depth for each observed band
 for i=0L, nband-1 do begin
@@ -2404,6 +2583,8 @@ transit = create_struct(variance.label,variance,$ ;; jitter
                         'rejectflatmodel',0B,$
                         'fitspline',0B,$
                         'splinespace',0.75d0,$
+                        'fitsubspline',0B,$
+                        'subsplinespace',0.75d0,$
                         'fitramp',0B,$
                         'label','') 
 
@@ -2442,11 +2623,18 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'priors',ptr_new(1),$
                    'debug',keyword_set(debug),$
                    'verbose',keyword_set(verbose),$
+                   'nthreads',1L,$
                    'tides',keyword_set(tides),$
                    'ntel',ntel,$
                    'rvepoch',0d0,$
                    'ntran',ntran,$
                    'nastrom',nastrom,$
+                   'star_bound',star_bound,$
+                   'link_orbit',link_orbit,$
+                   'planet_is_star',planet_is_star,$
+                   'nbodyndx',nbodyndx,$
+                   'nbodytimes',ptr_new(1),$
+                   'nbodyxyz',ptr_new(1),$
                    'nband',nband,$
                    'nstars',nstars,$
                    'ndt',ndt,$
@@ -2455,6 +2643,7 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'mist', mist,$
                    'parsec', parsec,$
                    'yy', yy,$
+                   'whitedwarf',whitedwarf,$
                    'v1_1',keyword_set(v1_1),$
                    'torres', torres,$
                    'mannrad', mannrad,$
@@ -2468,7 +2657,9 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'teffemfloor', teffemfloor,$
                    'fehemfloor', fehemfloor,$
                    'rstaremfloor', rstaremfloor,$
+                   'mstaremfloor', mstaremfloor,$
                    'ageemfloor', ageemfloor,$
+                   'model_covar',keyword_set(model_covar),$
                    'avprior', avprior, $
                    'seddeblend',seddeblend,$
                    'dilutebandndx',ptr_new(1),$;[-1L,1,1],$
@@ -2507,9 +2698,6 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'astrompath',astrompath,$
                    'fitslope',keyword_set(fitslope),$
                    'fitquad',keyword_set(fitquad),$
-                   'fitspline',fitspline,$
-                   'splinespace',splinespace,$
-                   'fitramp',keyword_set(fitramp),$
                    'fitwavelet',fitwavelet,$
                    'ninterp',ninterp,$
                    'exptime',exptime,$
@@ -2517,6 +2705,7 @@ ss = create_struct('star',replicate(star,nstars>1),$
                    'fitchord',fitchord,$
                    'fitsign',fitsign,$
                    'chi2func',chi2func,$
+                   'extrachi2func',extrachi2func,$
                    'fittt',fittt,$
                    'i180',i180,$
                    'chen',chen,$
@@ -2543,6 +2732,7 @@ ss = create_struct('star',replicate(star,nstars>1),$
 ;; three different ways to do the SED model
 if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begin
 
+   
    ;; overwrite the common block, in case it's been called
    ;; before then updated (without exiting IDL)
    ;; the chi2 doesn't matter here, use solar values
@@ -2553,15 +2743,25 @@ if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begi
                              replicate(0d0,nstars), replicate(10d0,nstars), replicate(1d0,nstars), $
                              replicate(1d0,nstars), mistsedfile, /redo,blend0=blend)
       ss.mistsedfile = mistsedfile
-      ss.ndata += n_elements(mags) +2d0 ;; two more because of links between rstar and rstarsed, teff and teffsed
+      ss.ndata += n_elements(mags)+2d0 ;; two more because of links between rstar and rstarsed, teff and teffsed
    endif else if file_test(sedfile) then begin
+      ss.sedfile = sedfile
+      readsedfile, sedfile, nstars, blend=blend
+      
+if 0 then begin
+
+      
+      stop
       sedchi2 = exofast_multised(replicate(6000d0,nstars), replicate(4.41d0,nstars), replicate(0d0,nstars), $
                                  replicate(0d0,nstars), replicate(10d0,nstars), replicate(1d0,nstars), $
                                  replicate(1d0,nstars), sedfile, /redo, specphotpath=specphotpath,$
                                  blend0=blend,rstar=replicate(1d0,nstars),$
-                                 sperrscale=ss.specphot.sperrscale.value[0],spzeropoint=ss.specphot.spzeropoint.value[0],$
-                                computesynk=(ss.mannsynmass or ss.mannsynrad))
-      ss.sedfile = sedfile
+                                 sperrscale=ss.specphot.sperrscale.value[0],$
+                                 spzeropoint=ss.specphot.spzeropoint.value[0],$
+                                 computesynk=(ss.mannsynmass or ss.mannsynrad),$
+                                 seddeblend=ss.seddeblend, transit_filters=transit_filters, model_dilute=model_dilute)
+endif
+      
       readcol, sedfile, junk, format='a', comment='#', /silent
       ndata += n_elements(junk) + 2 ;; two more because of links between rstar and rstarsed, teff and teffsed
       for i=0L, ss.nspecfiles-1 do begin
@@ -2572,7 +2772,7 @@ if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begi
          ss.specphot[i].spzeropoint.derive = 1
       endfor
    endif else begin
-      printandlog, 'WARNING: FLUXFILE has been deprecated. MISTSEDFILE should be used instead.', logname
+      printandlog, 'WARNING: FLUXFILE has been deprecated. MISTSEDFILE or SEDFILE should be used instead.', logname
       printandlog, 'NOTE: When using MISTSEDFILE, the C3K atmosphere is not computed directly. The plotted NextGen atmosphere is for aesthetics only.', logname
 
       sedchi2 = exofast_sed(fluxfile, 6000d0,1d0,0d0,10d0,logg=4.41d0,met=0d0,alpha=0d0,/redo)
@@ -2580,8 +2780,9 @@ if file_test(mistsedfile) or file_test(sedfile) or file_test(fluxfile) then begi
       readcol, fluxfile, junk, format='a', comment='#', /silent
       ndata += n_elements(junk) + 2 ;; two more because of links between rstar and rstarsed, teff and teffsed
    endelse
-   
-   starsused = where(total(blend,1) ne 0,nused)
+
+  ; starsused = where(total(seddeblend,1) ne 0,nused)
+   starsused = where(total(blend,1) ne 0, nused)
    for i=0L, nused-1 do begin
       
       ss.star[starsused[i]].errscale.fit = 1
@@ -2675,6 +2876,7 @@ for i=0L, nstars-1 do begin
 
 endfor
 
+nbodytimes = [-1]
 if ndt gt 0 then begin
    ss.doptom[*].dtptrs = ptrarr(ndt,/allocate_heap)
    if ~keyword_set(silent) then printandlog, 'The index for each DT file is',logname
@@ -2830,7 +3032,11 @@ for i=0, nplanets-1 do begin
    endif else if derivebeam[i] then ss.planet[i].beam.derive = 1B
 
    if i180[i] or ss.nastrom gt 0 then ss.planet[i].i180 = 1
-
+   if search_period_alias[i] then begin
+      ss.planet[i].alias.fit = 1
+      ss.planet[i].alias.derive = 1
+   endif
+      
    if fitlogmp[i] then begin
       ss.planet[i].logmp.fit = 1
       ss.planet[i].mpsun.fit = 0
@@ -2843,6 +3049,10 @@ for i=0, nplanets-1 do begin
    endif
    
 endfor
+
+
+fitthermaltemp = fitthermal
+fitreflecttemp = fitreflect
 
 for i=0, nband-1 do begin
    ss.band[i].name = bands[i]
@@ -2868,23 +3078,27 @@ for i=0, nband-1 do begin
    else ss.band[i].u1.value = 0d0
    if finite(ldcoeffs[1]) then ss.band[i].u2.value = ldcoeffs[1] $
    else ss.band[i].u2.value = 0d0
-
+   
    match = where(fitthermal eq ss.band[i].name)
    if match[0] ne -1 then begin
       ss.band[i].thermal.fit = 1B
       ss.band[i].thermal.derive = 1B
+      ss.band[i].thermal.value = 100d0
       ss.band[i].eclipsedepth.derive = 1B
       if ~keyword_set(silent) then printandlog, "Fitting thermal emission for " + ss.band[i].name + " band",logname
+      fitthermaltemp[match] = ''
    endif
 
    match = where(fitreflect eq ss.band[i].name)
    if match[0] ne -1 then begin
       ss.band[i].reflect.fit = 1B
       ss.band[i].reflect.derive = 1B
+      ss.band[i].reflect.value = 100d0
       ss.band[i].eclipsedepth.derive = 1B
       if ~keyword_set(silent) then printandlog, "Fitting reflected light for " + ss.band[i].name + " band", logname
+      fitreflecttemp[match] = ''
    endif
-
+   
 ;   match = where(fitphase eq ss.band[i].name)
 ;   if match[0] ne -1 then begin
 ;      ss.band[i].phaseshift.fit = 1B
@@ -2903,10 +3117,23 @@ for i=0, nband-1 do begin
    if match[0] ne -1 then begin
       ss.band[i].ellipsoidal.fit = 1B
       ss.band[i].ellipsoidal.derive = 1B
+      ss.band[i].ellipsoidal.value = 100d0
       if ~keyword_set(silent) then printandlog, "Fitting ellipsoidal for " + ss.band[i].name + " band", logname
    endif
 
 endfor
+
+bad = where(fitthermaltemp ne '')
+if bad[0] ne -1 then begin
+   printandlog, "ERROR: FITTHERMAL was set for " + fitthermal[bad] + ", but it was not matched to a lightcurve", logname
+   stop
+endif
+
+bad = where(fitreflecttemp ne '')
+if bad[0] ne -1 then begin
+   printandlog, "ERROR: FITREFLECT was set for " + fitreflect[bad] + ", but it was not matched to a lightcurve", logname
+   stop
+endif
 
 if nband eq 0 then begin
    ss.band[0].u1.fit=0B
@@ -2914,6 +3141,17 @@ if nband eq 0 then begin
    ss.band[0].u1.derive=0B
    ss.band[0].u2.derive=0B
 endif
+
+;; limb darkening is only constrained by transits: don't fit it in
+;; bands that are only used for astrometry
+for i=0L, nband-1 do begin
+   if (where(tranbands eq ss.band[i].name))[0] eq -1 then begin
+      ss.band[i].u1.fit=0B
+      ss.band[i].u2.fit=0B
+      ss.band[i].u1.derive=0B
+      ss.band[i].u2.derive=0B
+   endif
+endfor
 
 minallbjd = !values.d_infinity
 maxallbjd = -!values.d_infinity
@@ -2926,9 +3164,22 @@ if ntran gt 0 then begin
    ss.transit[*].transitptrs = ptrarr(ntran,/allocate_heap)
 
    for i=0, ntran-1 do begin
-      if ~keyword_set(silent) then printandlog, string(i,tranfiles[i],format='(i2,x,a)'),logname
+      if ~keyword_set(silent) then printandlog, string(i,tranfiles[i],format='(i3,x,a)'),logname
       *(ss.transit[i].transitptrs) = readtran(tranfiles[i], detrendpar=detrend, nplanets=nplanets,skipallowed=noclaret[i])
-
+      
+      ;; we only want to compute the Nbody orbit once but for all
+      ;; times we have any type of data. this creates a map for us
+      tranbjd = (*(ss.transit[i].transitptrs)).bjd
+      *(*(ss.transit[i].transitptrs)).timendx = lindgen(n_elements(tranbjd)) + n_elements(nbodytimes)-1
+      nbodytimes = [nbodytimes,tranbjd]
+      if n_elements(alltrantimes) eq 0 then begin
+         alltrantimes = tranbjd
+         alltranflux = (*(ss.transit[i].transitptrs)).flux
+      endif else begin
+         alltrantimes = [alltrantimes,tranbjd]
+         alltranflux = [alltranflux,(*(ss.transit[i].transitptrs)).flux]
+      endelse
+            
 ;      ;; create an array of detrending variables 
 ;      ;; (one for each extra column in the transit file)
       nadd = (*(ss.transit[i].transitptrs)).nadd
@@ -2938,7 +3189,7 @@ if ntran gt 0 then begin
 
       ss.ndata += n_elements((*(ss.transit[i].transitptrs)).bjd)*(1L+nadd+nmult)
 
-      minbjd = min((*(ss.transit[i].transitptrs)).bjd,max=maxbjd)
+      minbjd = min(tranbjd,max=maxbjd)
       if minbjd lt minallbjd then minallbjd = minbjd
       if maxbjd gt maxallbjd then maxallbjd = maxbjd
 
@@ -2964,6 +3215,8 @@ if ntran gt 0 then begin
       ss.transit[i].claret = ~keyword_set(noclaret[i])
       ss.transit[i].fitspline = fitspline[i]
       ss.transit[i].splinespace = splinespace[i]
+      ss.transit[i].fitsubspline = fitsubspline[i]
+      ss.transit[i].subsplinespace = subsplinespace[i]
       ss.transit[i].fitramp = fitramp[i]
 ;      ;; F0 and the spline are totally degenerate. 
 ;      ;; Don't fit (or derive) F0 if flattening with a spline
@@ -2977,8 +3230,7 @@ if ntran gt 0 then begin
          ss.transit[i].rampexp.derive = 1B
          ss.transit[i].rampamp.fit = 1B
          ss.transit[i].rampamp.derive = 1B
-         time = (*(ss.transit[i].transitptrs)).bjd
-         time = time[0] - time
+         time = tranbjd[0] - tranbjd
          flux = (*(ss.transit[i].transitptrs)).flux
          err = (*(ss.transit[i].transitptrs)).err
 
@@ -3012,7 +3264,7 @@ if ntran gt 0 then begin
       endfor
 
    endfor
-
+   
    if n_elements(dilutebandndx) gt 1 then begin
       dilutebandndx = dilutebandndx[1:*]
       ;; remove duplicates, assign to structure
@@ -3041,7 +3293,22 @@ if ntel gt 0 then begin
       *(ss.telescope[i].rvptrs) = readrv_detrend(rvfiles[i], detrendpar=detrend)
       ss.telescope[i].label = (*(ss.telescope[i].rvptrs)).label
 
-      minbjd = min((*(ss.telescope[i].rvptrs)).bjd,max=maxbjd)
+      ;; we only want to compute the Nbody orbit once but for all
+      ;; times we have any type of data. this creates a map for us
+      rvbjd = (*(ss.telescope[i].rvptrs)).bjd
+      *(*(ss.telescope[i].rvptrs)).timendx = lindgen(n_elements(rvbjd)) + n_elements(nbodytimes)-1
+      nbodytimes = [nbodytimes,rvbjd]
+      if n_elements(allrvtimes) eq 0 then begin
+         allrvtimes = rvbjd
+         allrv = (*(ss.telescope[i].rvptrs)).rv
+         allrverr = (*(ss.telescope[i].rvptrs)).err
+      endif else begin
+         allrvtimes = [allrvtimes,rvbjd]
+         allrv = [allrv,(*(ss.telescope[i].rvptrs)).rv]
+         allrverr = [allrverr,(*(ss.telescope[i].rvptrs)).err]
+      endelse
+      
+      minbjd = min(rvbjd,max=maxbjd)
       if minbjd lt minallbjd then minallbjd = minbjd
       if maxbjd gt maxallbjd then maxallbjd = maxbjd
 
@@ -3103,7 +3370,14 @@ if nastrom gt 0 then begin
       *(ss.astrom[i].astromptrs) = readastrom(astromfiles[i])
       band = (*(ss.astrom[i].astromptrs)).band
       ss.astrom[i].bandndx = where(ss.band[*].name eq band)
-      ss.ndata += n_elements((*(ss.astrom[i].astromptrs)).bjd)
+      ss.ndata += n_elements((*(ss.astrom[i].astromptrs)).bjdtdb)
+
+      ;; we only want to compute the Nbody orbit once but for all
+      ;; times we have any type of data. this creates a map for us
+      astrombjd = (*(ss.astrom[i].astromptrs)).bjdtdb
+      *ss.astrom[i].timendx = lindgen(n_elements(astrombjd)) + n_elements(nbodytimes)-1
+      nbodytimes = [nbodytimes,astrombjd]
+
    endfor
 endif
 
@@ -3111,7 +3385,7 @@ for i=0L, nastrom-1 do begin
 
    astrom = *(ss.astrom[i].astromptrs)
    if ~keyword_set(astrom.userhopa) then begin
-      ss.star[0].parallax.fit = 1B
+      ;; distance is fitted (above); step2pars derives the parallax from it
       ss.star[0].parallax.derive=1B
       ss.star[0].ra.fit = 1B
       ss.star[0].ra.derive=1B
@@ -3134,6 +3408,12 @@ for i=0L, nastrom-1 do begin
    endif
 endfor
 
+if n_elements(nbodytimes) gt 1 then begin
+   *ss.nbodytimes = nbodytimes[1:n_elements(nbodytimes)-1]
+endif else begin
+   *ss.nbodytimes = [-1]
+endelse   
+   
 ;; make the prior array
 ;priors = [-1,-1,-1,-1,-1]
 ; ************************** Make the prior array ****************************
@@ -3348,38 +3628,95 @@ while not eof(lun) do begin
    else priors = [priors,prior]
 
 endwhile
+free_lun, lun
 if n_elements(priors) gt 0 then (*ss.priors) = priors
 
-;; was a prior on Tc and period given? If not, use BLS (if
-;; ntransits>1) or Lomb-Scargle (on RVs)
-;; aspirational stub -- not implemented/tested yet
-noephemeris = 0
-if noephemeris then begin
-   printandlog, "WARNING: no ephemeris (tc/period) given in the priors.",logname
-   printandlog, "Attempting to determine ephemeris, but EXOFAST is not designed to search for planets --", logname
-   printandlog, "especially for multi-planet systems.", logname
-   printandlog, "Supplying an accurate ephemeris in the prior file is STRONGLY recommended.", logname
+if ss.star_bound[0] ne -1 then begin
+   link = ss.star_bound
+   for i=0L, n_elements(link[0,*])-1 do begin
+      if ss.star[link[1,i]].initfeh.fit then begin
+         ss.star[link[0,i]].initfeh.fit = 0
+         ss.star[link[0,i]].initfeh.value = ss.star[link[1,i]].initfeh.value
+      endif
+         
+      if ss.star[link[1,i]].distance.fit then begin
+         ss.star[link[0,i]].distance.fit = 0
+         ss.star[link[0,i]].distance.value = ss.star[link[1,i]].distance.value
+      endif
+      
+      if ss.star[link[1,i]].age.fit then begin
+         ss.star[link[0,i]].age.fit = 0
+         ss.star[link[0,i]].age.value = ss.star[link[1,i]].age.value
+      endif
 
-   G = constants.GMSun/constants.RSun^3*constants.day^2 ;; R_sun^3/(m_sun*day^2)
-   minperiod = sqrt(4d0*!dpi^2*ss.star.rstar.value^3/(G*ss.star.mstar.value)) ;; corresponds to a/rstar=1 
-   maxperiod = dataspan ;; can't see periodicities larger
-
-   printandlog, "Searching for periods between " + strtrim(minperiod,2) + " and " + strtrim(maxperiod,2) + " days", logname
-   if ntran gt 1 then begin
-      printandlog, "Using BLS to determine ephemeris", logname
-      bestperiod = exofast_bls(time,flux,minperiod=minperiod,maxperiod=maxperiod, tc=tt,periods=periods,ndx=ndx)
-      ss.planet[i].period.value = periods[ndx]
-      ss.planet[i].tt.value = tt[ndx]
-   endif else if ntel gt 0 then begin
-      printandlog, "Using Lomb-Scargle to determine ephemeris", logname
-      bestperiod = exofast_lombscargle(time,rv,err,minperiod=minperiod, maxperiod=maxperiod, $
-                                       bestpars=bestpars,slope=ss.star[0].slope.fit,quad=ss.star[0].quad.fit)
-      ss.planet[i].period.value = bestpars[1]
-      ss.planet[i].tc.value = bestpars[0]
-   endif
+      if ss.star[link[1,i]].av.fit then begin
+         ss.star[link[0,i]].av.fit = 0
+         ss.star[link[0,i]].av.value = ss.star[link[1,i]].av.value
+      endif
+   endfor
 endif
 
-changed = where(ss.planet.tc.userchanged)
+   
+if ss.link_orbit[0] ne -1 then begin
+   link = ss.link_orbit
+   for i=0L, n_elements(link[0,*])-1 do begin
+      ss.planet[link[0,i]].logp.fit = 0
+      ss.planet[link[0,i]].cosi.fit = 0
+      ss.planet[link[0,i]].secosw.fit = 0
+      ss.planet[link[0,i]].sesinw.fit = 0
+      ss.planet[link[0,i]].tc.fit = 0
+      ss.planet[link[0,i]].lcosbigomega.fit = 0
+      ss.planet[link[0,i]].lsinbigomega.fit = 0
+
+      ;; make sure we're fitting this
+      ;; sometimes weird combinations can turn it off
+      ss.planet[link[1,i]].cosi.fit = 1 
+
+      ;; initialize the values appropriately (this doesn't respect user specified values!)
+      ss.planet[link[0,i]].logp.value = ss.planet[link[1,i]].logp.value
+      ss.planet[link[0,i]].cosi.value = ss.planet[link[1,i]].cosi.value
+      ss.planet[link[0,i]].secosw.value = -ss.planet[link[1,i]].secosw.value
+      ss.planet[link[0,i]].sesinw.value = -ss.planet[link[1,i]].sesinw.value
+      ss.planet[link[0,i]].lcosbigomega.value = ss.planet[link[1,i]].lcosbigomega.value
+      ss.planet[link[0,i]].lsinbigomega.value = ss.planet[link[1,i]].lsinbigomega.value
+      e = ss.planet[link[1,i]].secosw.value^2 + ss.planet[link[1,i]].sesinw.value^2
+      omega = atan(ss.planet[link[1,i]].sesinw.value, ss.planet[link[1,i]].secosw.value)
+      period = 10^ss.planet[link[1,i]].logp.value
+      phase=exofast_getphase(e,omega,/pri)
+      phase2=exofast_getphase(e,omega,/sec)
+      ts = ss.planet[link[1,i]].tc.value - period*(phase-phase2) 
+      ss.planet[link[0,i]].tc.value = ts
+      if n_elements(nvalues) eq 0 then ss.planet[link[0,i]].tc.prior = ts 
+      
+      ss.planet[link[0,i]].logp.userchanged = 1
+      ss.planet[link[0,i]].cosi.userchanged = 1
+      ss.planet[link[0,i]].secosw.userchanged = 1
+      ss.planet[link[0,i]].sesinw.userchanged = 1
+      ss.planet[link[0,i]].tc.userchanged = 1
+      ss.planet[link[0,i]].lcosbigomega.userchanged = 1
+      ss.planet[link[0,i]].lsinbigomega.userchanged = 1
+   endfor
+endif
+
+if ss.planet_is_star[0] ne -1 then begin
+   link = ss.planet_is_star
+   for i=0L, n_elements(link[0,*])-1 do begin
+      ss.planet[link[0,i]].p.fit = 0
+      starBndx = ss.planet[link[0,i]].starndx
+      ss.planet[link[0,i]].p.value = ss.star[starBndx].rstar.value/ss.star[link[1,i]].rstar.value
+      
+      if ss.planet[link[0,i]].mpsun.fit then begin
+         ss.planet[link[0,i]].mpsun.fit = 0
+         ss.planet[link[0,i]].mpsun.userchanged = 1
+      endif else if ss.planet[link[0,i]].logmp.fit then begin
+         printandlog, 'linking planets to stars when parameterizing in logmp is not supported. remove fitlogmp=0 for planet ' + strtrim(link[0,i],2), ss.logname
+      endif
+      
+      ss.planet[link[0,i]].p.userchanged = 1
+   endfor
+endif
+
+changed = where(ss.planet.tc.userchanged and ss.planet.tc.fit)
 if changed[0] ne -1 then begin
    minbjd = min(ss.planet[changed].tc.prior,maxbjd)
    if minbjd lt minallbjd then minallbjd = minbjd
@@ -3403,9 +3740,68 @@ if dataspan gt 1d5 then begin
    printandlog, '', logname
    printandlog, "WARNING: data/priors span " + strtrim(dataspan/365.25d0,2) + $
                 " years. Make sure all data have a consistent epoch (e.g., you're not using a mix of MJD and JD).", logname
-   printandlog, "type '.con' to ignore and continue", logname
 endif
-free_lun, lun
+
+;; was a prior on Tc and period given? If not, use BLS (if ntransits>0) or Lomb-Scargle (on RVs)
+for i=0L, ss.nplanets-1 do begin
+   periodchanged = ss.planet[i].period.userchanged or ss.planet[i].logp.userchanged
+   tcchanged = ss.planet[i].tc.userchanged or ss.planet[i].tt.userchanged or ss.planet[i].ts.userchanged
+   if (~periodchanged or ~tcchanged) and (ss.planet[i].tc.fit or ss.planet[i].logp.fit) then begin
+      
+      printandlog, "WARNING: no ephemeris (tc/period) for planet " + strtrim(i,2) + " given in the priors.",logname
+      printandlog, "EXOFAST is not designed to search for planets, especially in multi-planet systems.", logname
+      printandlog, "Attempting to search for the period, but this is poorly tested.", logname
+      printandlog, "Even if successful, this is slow, so use the result in your next fit.", logname
+      printandlog, "Supplying an accurate ephemeris in the prior file is STRONGLY recommended.", logname
+      printandlog, "", logname
+      
+      G = constants.GMSun/constants.RSun^3*constants.day^2                       ;; R_sun^3/(m_sun*day^2)
+      minperiod = sqrt(4d0*!dpi^2*ss.star.rstar.value^3/(G*ss.star.mstar.value)) ;; corresponds to a/rstar=1 
+      print, 'Note the minimum physically allowed period (corresponding to a/rstar=1) is ' + strtrim(minperiod,2) + ' days'
+      
+      minperiod = (minperiod > 1d0)
+      maxperiod = 30d0
+      
+      if ntran ge 1 then begin
+         ;maxperiod = max(alltrantimes)-min(alltrantimes)      ;; can't see periodicities longer than the data
+
+         printandlog, "Using BLS to search for periods between " + strtrim(minperiod,2) +$
+                      " and " + strtrim(maxperiod,2) + " days", logname
+
+         sorted = sort(alltrantimes)
+         alltrantimes = alltrantimes[sorted]
+         alltranflux = alltranflux[sorted]
+
+         bestperiod = exofast_bls(alltrantimes,alltranflux,$
+                                  minperiod=minperiod, maxperiod=maxperiod, tc=tt,$
+                                  periods=periods,powers=powers,ndx=ndx,plot=1)
+         
+         if ~periodchanged then ss.planet[i].period.value = periods[ndx]
+         if ~tcchanged then ss.planet[i].tt.value = tt[ndx]
+         ss.planet[i].period.userchanged=1
+         ss.planet[i].tt.userchanged=1
+         printandlog, "best period found: " + strtrim(periods[ndx],2)
+         printandlog, "best tt found: " + string(tt[ndx],format='(f0.6)')
+      endif else if ntel ge 1 then begin
+         printandlog, "Using Lomb-Scargle search for periods between " + strtrim(minperiod,2) +$
+                      " and " + strtrim(maxperiod,2) + " days", logname
+
+         ;maxperiod = max(allrvtimes)-min(allrvtimes)      ;; can't see periodicities longer than the data
+
+         sorted = sort(allrvtimes)
+         allrvtimes = allrvtimes[sorted]
+         allrv = allrv[sorted]
+         allrverr = allrverr[sorted]
+
+         bestperiod = exofast_lombscargle(allrvtimes,allrv,allrverr,minperiod=minperiod, maxperiod=maxperiod, $
+                                          bestpars=bestpars,slope=ss.star[0].slope.fit,quad=ss.star[0].quad.fit)
+         if ~periodchanged then ss.planet[i].period.value = bestpars[1]
+         if ~tcchanged then ss.planet[i].tc.value = bestpars[0]
+         ss.planet[i].period.userchanged=1
+         ss.planet[i].tc.userchanged=1
+      endif
+   endif
+endfor
 
 if ~keyword_set(silent) then printandlog, '', logname
 
@@ -3512,25 +3908,35 @@ if n_elements(ss.star[0].mstar.value) eq 1 then begin
 
    ;; derive all step parameters
    badstart = pars2step(ss)
+   ss.planet.period.value = ss.planet.period.value*ceil(ss.planet.alias.value)
+   ss.planet.logp.value = alog10(ss.planet.period.value)
+
    if badstart ne 0 then begin
       printandlog, 'ERROR: The isochrones are not applicable here; refine your priors.', logname
       return, badstart
    endif
 
    ;; use this to require planets to stay in the same order as they start
-   if ss.nplanets gt 0 then begin
+   if n_elements(where(ss.planet.logp.fit)) gt 1 then begin
       priorsupplied = where(ss.planet.period.value ne 0d0)
       if priorsupplied[0] ne -1 then ss.planet[priorsupplied].logp.value = alog10(ss.planet[priorsupplied].period.value)
       ss.planetorder = sort(ss.planet.logp.value)
    endif
 
    ;; return an error if the starting stellar system is not allowed
+   ss.planet.vcve.value /= (ceil(ss.planet.alias.value)^(1d0/3d0))
    badstart = step2pars(ss,/verbose,/changedefaults)
+   
+   ;; this is a dumb hack because alias changes the period and vcve inside the structure
+   ss.planet.vcve.value /= (ceil(ss.planet.alias.value)^(1d0/3d0))
+   ss.planet.period.value = ss.planet.period.value*ceil(ss.planet.alias.value)
+   ss.planet.logp.value = alog10(ss.planet.period.value)
+
    if badstart then begin
       printandlog, 'ERROR: starting values for stellar system not allowed; refine priors', logname
       return, badstart
    endif
-
+   
    ;; calculate the right period stepping scale for AMOEBA based on the
    ;; input data
    perscale, ss
@@ -3551,26 +3957,56 @@ endif
 ;; initialize the dilution parameters
 if n_elements(nvalues) eq 0 then begin
    if (*ss.dilutebandndx)[0] ne -1 then begin
-      sedstarndx = ss.dilutestarndx
-      bandndx = *ss.dilutebandndx
-      starflux = deblend(ss.star[sedstarndx].teff.value, ss.star[sedstarndx].logg.value,$
-                         ss.star[sedstarndx].feh.value, ss.star[sedstarndx].av.value, $
-                         ss.star[sedstarndx].distance.value, $
-                         ss.star[sedstarndx].lstar.value, ss.band[bandndx].name)
+
+      if sedfile ne '' then begin
+         ;; using the sedfile= method
+         transit_filter_names = strarr(ntran)
+         transitstarndx = lonarr(ntran)
+         ;; this assumes we're looking at primaries...
+         for j=0, ntran-1 do begin
+                                ;ss.transit[j].pndx = transit_star_ndx[j]
+            bandndx = ss.transit[j].bandndx
+            transit_filter_names[j] = ss.band[bandndx].name
+            ;transit_filter_names[j] = (strsplit(ss.transit[j].label,'()',/extract))[1]
+            ;transitstarndx[j] = ss.planet[ss.transit[j].pndx].starndx
+            transitstarndx[j] = transit_star_ndx[j]
+         endfor
+         sedchi2 = exofast_multised(ss.star.teff.value, $
+                                    ss.star.logg.value,$
+                                    ss.star.feh.value, $
+                                    ss.star.av.value, $
+                                    ss.star.distance.value, $
+                                    ss.star.lstar.value, $
+                                    ss.star[0].errscale.value, $
+                                    ss.sedfile, rstar=ss.star.rstar.value,$
+                                    debug=ss.debug, verbose=ss.verbose, psname=epsname,$
+                                    range=ss.sedrange,specphotpath=ss.specphotpath, $
+                                    sperrscale=ss.specphot.sperrscale.value,$
+                                    spzeropoint=ss.specphot.spzeropoint.value,$
+                                    computesynk=(ss.mannsynrad or ss.mannsynmass), synk=synk, $
+                                    lsun=ss.constants.lsun, rsun=ss.constants.rsun, pc=ss.constants.pc, $
+                                    whitedwarf=ss.whitedwarf,$
+                                    seddeblend=ss.seddeblend, $
+                                    starndx=transitstarndx, transit_filter_names=transit_filter_names, $
+                                    dilute=ss.transit.dilute.value,$
+                                    model_dilute=model_dilute,fitdilute=ss.transit.dilute.fit,/redo)
+;         starflux = deblend_sed(seds,ss.band[bandndx].name)
+      endif else if mistsedfile ne '' then begin
+         printandlog, 'MISTSEDFILE= SED model does not support deblending transits. Use SEDFILE='
+         return, -1
+         starflux = deblend(ss.star[sedstarndx].teff.value, ss.star[sedstarndx].logg.value,$
+                            ss.star[sedstarndx].feh.value, ss.star[sedstarndx].av.value, $
+                            ss.star[sedstarndx].distance.value, $
+                            ss.star[sedstarndx].lstar.value, ss.band[bandndx].name)
+      endif else begin
+         printandlog, 'ERROR: must use SEDFILE or MISTSEDFILE to deblend the transits',logname
+         return, -1
+      endelse
    endif
-   for j=0L, ss.ntran-1 do begin
-      if ss.fitdilute[j] and ~ss.transit[j].dilute.userchanged then begin
-         matchstar = where(ss.seddeblend[j,*])
-         matchband = (where(*ss.dilutebandndx eq ss.transit[j].bandndx))[0]
-         planetndx = ss.transit[j].pndx
-         sedstarndx = ss.planet[planetndx].starndx
-         ;; see FITDILUTE documentation in exofastv2.pro
-         F1 = starflux[matchband,sedstarndx]
-         F2 = total(starflux[matchband,matchstar]) - F1
-         X = F2/F1
-         ss.transit[j].dilute.value = X/(X+1)
-      endif
-   endfor
+   if total(seddeblend) gt 0 then $
+      for j=0L, ss.ntran-1 do $
+         if ~ss.transit[j].dilute.userchanged then $
+            ss.transit[j].dilute.value = model_dilute[j]
 endif
 
 ss.ndata += 3*total(ss.mist)

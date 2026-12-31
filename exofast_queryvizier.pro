@@ -159,8 +159,14 @@ function exofast_Queryvizier, catalog, target, dis, VERBOSE=verbose, CFA=CFA,  $
       return, -1
       ENDIF   
  
- if keyword_set(cfa) then host = "vizier.cfa.harvard.edu" $
-                       else  host = "webviz.u-strasbg.fr" 
+ if keyword_set(cfa) then begin
+    host = "vizier.cfa.harvard.edu"
+ endif else begin
+    host = "webviz.u-strasbg.fr"
+    ;host = '130.79.128.5'
+    ;print, "WARNING -- overriding DNS and hardcoding IP of french server (" + host + ")"
+endelse
+    
  silent = keyword_set(silent)
  
   if N_elements(catalog) EQ 0 then $

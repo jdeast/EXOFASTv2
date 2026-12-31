@@ -1,3 +1,14 @@
+;+
+; PURPOSE:
+;
+;    In IDL, multi-page PS files that enlarge the bounding box (via
+;    XSIZE/YSIZE keywords) after page 1 will render improperly. This
+;    code edits the source code of the finished PS file to overwrite
+;    the global bounding box with the largest single page bounding
+;    box so it is properly interpreted.
+;
+;-
+
 pro exofast_fixps, psname
 
 openr, lun, psname, /get_lun

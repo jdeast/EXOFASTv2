@@ -31,7 +31,10 @@ end
 
 ;; BLEND is an NSTARSxNBANDS boolean specifying which stars each magnitude applies to
 
-function mistmultised, teff, logg, feh, av, distance, lstar, errscale, sedfile, redo=redo, psname=psname, debug=debug, atmospheres=atmospheres, wavelength=wavelength, logname=logname,range=range,blend0=blend0
+function mistmultised, teff, logg, feh, av, distance, lstar, errscale, sedfile, $
+                       redo=redo, psname=psname, debug=debug, $
+                       atmospheres=atmospheres, wavelength=wavelength, $
+                       logname=logname,range=range,blend0=blend0
 
 nstars = n_elements(teff)
 if n_elements(logg) ne nstars then message, 'TEFF and LOGG must have the same number of elements'

@@ -34,7 +34,7 @@
 ;               barycenter
 ;     THERMAL - The thermal emission contribution from the planet, in ppm.
 ;     REFLECT - The reflected light from the planet, in ppm. 
-;     DILUTE  - The fraction of to basline flux that is due to
+;     DILUTE  - The fraction of the baseline flux that is due to
 ;               contaminating sources. DILUTE = F2/(F1+F2), where F1
 ;               is the flux from the host star, and F2 is the flux
 ;               from all other sources in the aperture.
@@ -44,11 +44,10 @@
 ;     Q       - M1/M2. The mass ratio of the primary to companion. If
 ;               supplied, the stellar reflex motion is computed and
 ;               applied.
-;     X1      - The X motion of the star due to all other bodies in the
-;               system, in units of Rstar with the origin at the
-;               barycenter. Output from exofast_getb2.pro.
-;     Y1      - Same as X1, but in the Y direction
-;     Z1      - Same as X1, but in the Z direction
+;     XYZ2    - The heliocentric positions of the planet in units of
+;               Rstar to compute the planet path across the star. If
+;               not supplied, will be computed by EXOFAST_GETB2.pro,
+;               which assumes 2-body Keplerian motion
 ;     AU      - The value of the AU, in solar radii, default is
 ;               215.094177d0
 ;     C       - The speed of light, in AU/day (default is computed in
@@ -67,7 +66,7 @@
 function exofast_tran, time, inc, ar, tp, period, e, omega, p, u1, u2, f0, $
                        rstar=rstar, thermal=thermal, reflect=reflect, beam=beam, ellipsoidal=ellipsoidal, $
                        phaseshift=phaseshift, $
-                       dilute=dilute, tc=tc, q=q, au=au,c=c;,x1=x1,y1=y1,z1=z1
+                       dilute=dilute, tc=tc, q=q, au=au,c=c,logname=logname,xyz2=xyz2
 
 if n_elements(thermal) eq 0 then thermal = 0d0
 if n_elements(reflect) eq 0 then reflect = 0d0
@@ -81,12 +80,17 @@ if n_elements(phaseshift) eq 0 then phaseshift = 0d0
 ;; target's barycentric frame
 if n_elements(rstar) ne 0 then begin
    transitbjd = bjd2target(time, inclination=inc, a=ar*rstar, tp=tp, $
-                           period=period, e=e, omega=omega,q=q,c=c)
+                           period=period, e=e, omega=omega,q=q,c=c,logname=logname)
 endif else transitbjd = time
 
 ;; the impact parameter for each BJD
-z = exofast_getb2(transitbjd, i=inc, a=ar, tperiastron=tp, period=period,$
+if n_elements(xyz2) eq (n_elements(transitbjd)*3L) then begin
+   z = sqrt(xyz2[0,*]^2 + xyz2[1,*]^2)
+   depth = xyz2[2,*]
+endif else begin
+   z = exofast_getb2(transitbjd, i=inc, a=ar, tperiastron=tp, period=period,$
                      e=e,omega=omega,z2=depth,x2=x,y2=y,q=q)
+endelse
 
 ntime = n_elements(time)
 
@@ -130,10 +134,6 @@ if reflect ne 0d0 then begin
    ;;modelflux+=1d-6*reflect*sin(!dpi*(transitbjd-tc0)/period)^2d0*planetvisible
 endif
 
-;; normalization and dilution due to neighboring star
-if dilute ne 0d0 then modelflux = f0*(modelflux*(1d0-dilute)+dilute) $
-else modelflux *= f0
-
 ;; add beaming and ellipsoidal variations
 if ellipsoidal ne 0d0 then begin
    if n_elements(tc) eq 0 and n_elements(tc0) eq 0 then begin
@@ -151,6 +151,10 @@ if beam ne 0d0 then begin
    modelflux += beam/1d6 * sin(2d0*!dpi*(transitbjd-tc0)/period)
 endif
 
+;; normalization and dilution due to neighboring star
+;; this makes all our model features shallower
+;; to match observations diluted by another star
+modelflux = f0*((modelflux-1d0)*(1d0-dilute) + 1d0)
 
 return, modelflux
 

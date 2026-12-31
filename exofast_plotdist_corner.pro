@@ -142,7 +142,7 @@ for i=0, n_tags(ss)-1 do begin
 ;                                 parname = (*(ss.(i)[j].(k))).(l)[m].latex
                                  parname += '_' + strtrim(j,2) + '_' + strtrim(m,2)
                                  if scinote eq '' then begin
-                                    printf, csvlun, parname, strtrim(value,2), strtrim(errhi,2), strtrim(errlo,2),format='(3(a,","),a)'
+                                    printf, csvlun, parname, strtrim(value,2), strtrim(errhi,2), strtrim(errlo,2),format='(4(a,","))'
                                  endif else begin
                                     printf, csvlun, parname, strtrim(value,2), strtrim(errhi,2), strtrim(errlo,2),scinote,format='(4(a,","),a)'
                                  endelse

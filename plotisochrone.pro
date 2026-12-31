@@ -90,7 +90,7 @@ pro plotisochrone, age, initfeh, teff=teff, rstar=rstar, mstar=mstar, feh=feh, e
                    isochrone_mstar=isochrone_mstar, isochrone_rstar=isochrone_rstar, $
                    isochrone_age=isochrone_age, isochrone_eep=isochrone_eep,$
                    xrange=xrange, yrange=yrange,xstyle=xstyle,ystyle=ystyle, connect=connect, $
-                   compute_only=compute_only
+                   compute_only=compute_only,uteff=uteff,ulogg=ulogg,medteff=medteff, medlogg=medlogg
 
 if n_elements(xrange) ne 2 then xrange = [0,0]+!values.d_nan
 if n_elements(yrange) ne 2 then yrange = [0,0]+!values.d_nan
@@ -288,7 +288,10 @@ plot, isochrone_teff, isochrone_logg, xrange=[xmin,xmax], yrange=[ymin,ymax], $
 if keyword_set(plotmodel) then begin
    plotsym,0,/fill
    oplot, [teff], [logg], psym=8,symsize=0.5 ;; the model point
-   for i=0L, n_elements(mstar)-1 do begin
+
+   nstars = n_elements(mstar)
+   
+   for i=0L, nstars-1 do begin
       if n_elements(eep) eq n_elements(mstar) then begin
          junk = min(abs(isochrone_eep-eep[i]),ndx)
       endif else begin
@@ -299,6 +302,26 @@ if keyword_set(plotmodel) then begin
       if keyword_set(connect) then begin
          oplot, [isochrone_teff[ndx],teff[i]],[isochrone_logg[ndx],logg[i]],linestyle=1
       endif
+
+      ;; plot the error bars
+      if n_elements(medteff) eq nstars and n_elements(medlogg) eq nstars and $
+         n_elements(uteff) eq 2*nstars and n_elements(ulogg) eq 2*nstars then begin
+
+         oplot, [medteff[i]-uteff[0,i],medteff[i]+uteff[1,i]],[medlogg[i],medlogg[i]]
+         oplot, [medteff[i],medteff[i]],[medlogg[i]-ulogg[0,i],medlogg[i]+ulogg[1,i]]
+         
+         ;; plot the bars on each end
+         xebw = (xmax-xmin)/100d0
+         yebw = (ymax-ymin)/100d0
+         oplot, [medteff[i]-uteff[0,i],medteff[i]-uteff[0,i]],[medlogg[i]-yebw,medlogg[i]+yebw]
+         oplot, [medteff[i]+uteff[1,i],medteff[i]+uteff[1,i]],[medlogg[i]-yebw,medlogg[i]+yebw]
+         oplot, [medteff[i]-xebw,medteff[i]+xebw],[medlogg[i]-ulogg[0,i],medlogg[i]-ulogg[0,i]]
+         oplot, [medteff[i]-xebw,medteff[i]+xebw],[medlogg[i]+ulogg[1,i],medlogg[i]+ulogg[1,i]]
+      endif
+      
+
+
+
    endfor
 endif
 

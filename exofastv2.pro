@@ -26,9 +26,10 @@
 ;
 ;                NAME VALUE WIDTH LOWERLIMIT UPPERLIMIT STARTING_VALUE
 ;                
-;                NAME: must match a parameter.label. If in an array
-;                (e.g., of planets), add "_i", where "i" is the
-;                zero-indexed index into the array.
+;                NAME: must match a parameter.label (defined in
+;                mkss.pro). If the parameter is in an array (e.g., of
+;                planets), add "_i", where "i" is the zero-indexed
+;                index into the array.
 ;
 ;                VALUE: If less than 6 columns are supplied, this is
 ;                the starting point of the fit. If this is the last
@@ -351,6 +352,11 @@
 ;  SPECPHOTPATH- The path to spectrophotometry files. Can only be used
 ;                in conjunction with the SEDFILE SED model.
 ;
+;  WHITEDWARF  - An NSTARS boolean array to specify which stars should
+;                use White Dwarf model atmospheres from
+;                https://warwick.ac.uk/fac/sci/physics/research/astro/people/tremblay/modelgrids/
+;                for the SED model
+;
 ;  NOAVPRIOR   - By default, when multiple stars are fit, the
 ;                exinction (AV) is assumed to be a monotonically
 ;                increasing function of distance. Set this keyword to
@@ -446,11 +452,19 @@
 ;               floor. Default is 0.08 dex.
 ;
 ;  RSTAREMFLOOR
-;            - When using MIST, PARSEC, or YY, the evolutionary
-;              model's constraint on the stellar radius is typically
-;              dominated by systematic uncertainty. This sets that
-;              floor. The default is a function of stellar mass and
-;              evolutionary model. See Tayar+2022.
+;            - When using MIST, PARSEC, or YY, MANNRAD, the
+;              evolutionary model's constraint on the stellar radius
+;              is typically dominated by systematic uncertainty. This
+;              sets that floor. The default is a function of stellar
+;              mass and evolutionary model. See Tayar+2022.
+;
+;  MSTAREMFLOOR
+;            - When using MANNMASS, there is a model uncertainty
+;              associated with the Mann+ 2019 Ks-Mstar relation. By
+;              default, uses a 2.0% uncertainty from the scatter in
+;              the Mann+2019 Ks-Mstar relation, which can be changed
+;              with this input.
+;              NOTE: this does **NOT** apply to MIST, PARSEC, or YY
 ;
 ;  AGEEMFLOOR- The evolutionary model's constraint on the stellar age
 ;              is typically dominated by systematic uncertainty
@@ -511,17 +525,21 @@
 ;              transits are blended with which stars. These will
 ;              automatically be deblended according to the SED models
 ;              of all stars specified here, assuming an error of 10%.
-;              NOTE: TESS lightcurves from SPOC are already deblended
-;              with known companions (in TICv8.1). They can be
-;              undeblended with the -u option to
+;
+;              NOTE 1: TESS lightcurves from SPOC are already
+;              deblended with known companions (in TICv8.1). They can
+;              be undeblended with the -u option to
 ;              $EXOFAST_PATH/getdata.py.
 ;
-;  FITDILUTE -A string array specifying which bands to fit a dilution
-;             term for. It will fit the fractional contribution from
-;             the companion. This should be set if the star is blended
-;             with a neighbor and you expect color-dependent depth
-;             variations in the transit or photocenter variations in
-;             the astrometry.
+;              Note 2: If this is enabled, the wavelength dependent
+;              dilution becomes a constraint on the SED fit.
+;
+;  FITDILUTE -An NTRANSITS boolean array specifying which transits to
+;             fit a dilution term for. It will fit the fractional
+;             contribution from the companion. This should be set if
+;             the star is blended with a neighbor and you expect
+;             color-dependent depth variations in the transit or
+;             photocenter variations in the astrometry.
 ;
 ;             If you just have the flux ratio, X, solve this system of
 ;             equations for Flux_companion:
@@ -541,9 +559,11 @@
 ;             dilution (e.g., from AO) in at least one band if one of
 ;             those is not independently determined.
 ;
-;             Note 3: This dilution does not impact the SED fit. The
-;             SED broadband photometry is assumed to be for the
-;             single, primary component.
+;             Note 3: If you're fitting multiple LCs with the same
+;             wavelength, you may wish to link their dilutions
+;             together in the prior file, like this:
+;
+;             dilute_1 dilute_0 0
 ;
 ; PLANET INPUTS:
 ;
@@ -621,6 +641,13 @@
 ;             have the desired impact. Even in the case of mutual
 ;             eclipses (which is currently not supported), at least
 ;             one planet must be arbitrarily constrained from 0 to 90.
+;
+; SEARCH_PERIOD_ALIAS -
+;             An NPLANETS boolean array specifying which planets'
+;             periods should be searched for the subharmonic aliases
+;             of the starting period. That is, the starting period is
+;             the maximum allowed period, and if set, it will search
+;             P/alias periods, alias is a new fitted integer.
 ;
 ; RV INPUTS
 ;
@@ -718,9 +745,9 @@
 ;             reasonably bounded.
 ;
 ;  FITSPLINE- An NTRANSITFILES byte array specifying which transits
-;             should be flatted with Andrew Vanderburg's
-;             keplerspline. This should only be used for long baseline
-;             data like Kepler, K2, or TESS.
+;             should be flattened (multiplicatively) with Andrew
+;             Vanderburg's keplerspline. This should only be used for
+;             long baseline data like Kepler, K2, or TESS.
 ;
 ;  SPLINESPACE
 ;           - An NTRANSITFILES array specifying the knot spacing
@@ -733,6 +760,10 @@
 ;             inflating the uncertainties, and increasing convergence
 ;             times. It should be short compared to the variability
 ;             you wish to remove.
+;
+;  FITSUBSPLINE/SUBSPLINESPACE
+;           - Same as FITSPLINE/SPLINESPACE but the spline is
+;             subtracted from the model instead of multiplied
 ;
 ;  FITRAMP  - An NTRANSITFILES byte array specifying which transits
 ;             should be fit with an exponential ramp (common for JWST
@@ -748,6 +779,36 @@
 ;             wavelet error to handle correlated errors. See
 ;             https://ui.adsabs.harvard.edu/abs/2009ApJ...704...51C/abstract
 ;
+;  PLANETNDX
+;           - An NTRANSITFILES array specifying the planets correspond
+;             to which transit files.
+;
+;  NBODY    - This is an array of indices of bodies to use in the
+;             N-Body computation of the orbits. Can be set as a
+;             keyword (which is interpreted as
+;             nbody=lindgen(nplanets+1)) to use the primary star and
+;             all planets. These are added to REBOUND model in this
+;             order and index the array:
+;
+;             [STAR, b, c, d, e, ...].
+;
+;             NOTE 1: For multi-star systems, "planets" must be added
+;             and their mass/radius linked via the prior file (mpsun
+;             mstar 0.001, rstar rplanet 0.001) for each star to
+;             include transit/sed/astrometry models for the star, and
+;             we use the index of the planet linked to the star.
+;
+;             NOTE 2: The order can matter. If b orbits A, B orbits Ab,
+;             and B is linked to planet c via the prior file, add A,
+;             then b, then B (nbody=[0,1,2]). If A orbits B and b
+;             orbits A+B, add A, then B, then b (nbody=[0,2,1]).
+;
+;             NOTE 3: This uses IDL's IDL-to-Python bridge to call
+;             REBOUND directly, which is somewhat fragile and requires
+;             additional setup (pip install rebound). Conda virtual
+;             environments aren't supported, and the supported
+;             versions of Python depends on the version of IDL.
+; 
 ; REPARAMETERIZATION INPUTS:
 ;
 ;  FITLOGMP - By default, planet mass is parameterized as MP. Set this
@@ -1199,6 +1260,7 @@
 ;  2023/12 -- Missed a lot of updates here (see git
 ;             history). Documentation cleanup.
 ;  2024/01 -- Add FITRAMP (primarily for JWST transits)
+;  2025/05 -- Add NBODY
 ;-
 pro exofastv2, priorfile=priorfile, $
                prefix=prefix,$
@@ -1208,6 +1270,7 @@ pro exofastv2, priorfile=priorfile, $
                ;; SED model inputs
                fluxfile=fluxfile,mistsedfile=mistsedfile,$
                sedfile=sedfile,specphotpath=specphotpath,$
+               whitedwarf=whitedwarf,$
                noavprior=noavprior,$
                fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
                fehsedfloor=fehsedfloor, oned=oned,$
@@ -1218,6 +1281,7 @@ pro exofastv2, priorfile=priorfile, $
                massloss=massloss,massemfloor=massemfloor,$
                teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
                rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$              
+               mstaremfloor=mstaremfloor,model_covar=model_covar,$              
                ;; BEER model inputs
                fitthermal=fitthermal, fitellip=fitellip, $
                fitreflect=fitreflect, fitphase=fitphase, $
@@ -1232,6 +1296,7 @@ pro exofastv2, priorfile=priorfile, $
                circular=circular, tides=tides, $ 
                alloworbitcrossing=alloworbitcrossing, $
                chen=chen, i180=i180, $
+               search_period_alias=search_period_alias,$
                ;; RV inputs
                fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch,$
                ;; transit inputs
@@ -1241,7 +1306,16 @@ pro exofastv2, priorfile=priorfile, $
                rejectflatmodel=rejectflatmodel,$
                noprimary=noprimary, requiresecondary=requiresecondary,$
                fitspline=fitspline, splinespace=splinespace, $
+               fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
                fitramp=fitramp, fitwavelet=fitwavelet, $
+               planetndx=planetndx,transit_star_ndx=transit_star_ndx,$
+               ;; linking inputs
+               star_bound=star_bound, link_orbit=link_orbit,$
+               planet_is_star=planet_is_star,$
+               ;; misc inputs
+               extrachi2func=extrachi2func,$
+               ;; nbody inputs
+               nbody=nbody,$
                ;; reparameterization inputs
                fitlogmp=fitlogmp,$
                fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
@@ -1266,7 +1340,7 @@ pro exofastv2, priorfile=priorfile, $
                nocovar=nocovar, $
                plotonly=plotonly, bestonly=bestonly, $
                badstart=badstart, skipmemcheck=skipmemcheck
-               
+  
 ;; this is the stellar system structure
 COMMON chi2_block, ss
 
@@ -1296,6 +1370,7 @@ if license eq 'vm' or license eq 'runtime' then begin
              astrompath=astrompath, dtpath=dtpath, $
              fluxfile=fluxfile,mistsedfile=mistsedfile,$
              sedfile=sedfile,specphotpath=specphotpath,$
+             whitedwarf=whitedwarf,$
              fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor, $
              fehsedfloor=fehsedfloor, oned=oned,$
              yy=yy, nomist=nomist, parsec=parsec, v1_1=v1_1,$
@@ -1304,6 +1379,7 @@ if license eq 'vm' or license eq 'runtime' then begin
              massloss=massloss,massemfloor=massemfloor,$
              teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
              rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+             mstaremfloor=mstaremfloor,model_covar=model_covar,$
              fitthermal=fitthermal, fitellip=fitellip, $
              fitreflect=fitreflect, fitphase=fitphase, $
              fitbeam=fitbeam, derivebeam=derivebeam, $
@@ -1315,6 +1391,7 @@ if license eq 'vm' or license eq 'runtime' then begin
              circular=circular, tides=tides, $ 
              alloworbitcrossing=alloworbitcrossing, $
              chen=chen, i180=i180, $
+             search_period_alias=search_period_alias,$
              fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch, $
              noclaret=noclaret, $
              ttvs=ttvs, tivs=tivs, tdeltavs=tdeltavs, $
@@ -1322,7 +1399,13 @@ if license eq 'vm' or license eq 'runtime' then begin
              rejectflatmodel=rejectflatmodel,$
              noprimary=noprimary, requiresecondary=requiresecondary,$
              fitspline=fitspline, splinespace=splinespace, $
+             fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
              fitramp=fitramp, fitwavelet=fitwavelet, $              
+             planetndx=planetndx,transit_star_ndx=transit_star_ndx,$
+             star_bound=star_bound, link_orbit=link_orbit,$
+             planet_is_star=planet_is_star,$
+             extrachi2func=extrachi2func,$
+             nbody=nbody,$
              fitlogmp=fitlogmp,$
              fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
              fittt=fittt, earth=earth, $             
@@ -1376,6 +1459,7 @@ file_delete, logname, /allow_nonexistent
 exofast_path = getenv('EXOFAST_PATH')
 if (strpos(exofast_path,'EXOFASTv2') eq -1) then begin
    printandlog, "ERROR: EXOFAST_PATH (" + exofast_path + ") not set properly",logname
+   printandlog, "See the detailed installation instructions for EXOFAST",logname
    printandlog, "Typically, EXOFAST_PATH is something like ${HOME}/idl/EXOFASTv2/", logname
    return
 endif
@@ -1416,6 +1500,7 @@ ss = mkss(priorfile=priorfile, $
           ;; SED model inputs
           fluxfile=fluxfile, mistsedfile=mistsedfile, $
           sedfile=sedfile, specphotpath=specphotpath,$
+          whitedwarf=whitedwarf,$
           noavprior=noavprior,$
           fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
           fehsedfloor=fehsedfloor, oned=oned,$
@@ -1426,6 +1511,7 @@ ss = mkss(priorfile=priorfile, $
           massloss=massloss,massemfloor=massemfloor,$
           teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
           rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+          mstaremfloor=mstaremfloor,model_covar=model_covar,$
           ;; BEER model inputs
           fitthermal=fitthermal, fitellip=fitellip, $
           fitreflect=fitreflect, fitphase=fitphase,$
@@ -1440,6 +1526,7 @@ ss = mkss(priorfile=priorfile, $
           circular=circular, tides=tides, $
           alloworbitcrossing=alloworbitcrossing,$
           chen=chen, i180=i180,$
+          search_period_alias=search_period_alias,$
           ;; RV inputs
           fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch, $
           ;; transit inputs
@@ -1449,7 +1536,14 @@ ss = mkss(priorfile=priorfile, $
           rejectflatmodel=rejectflatmodel,$
           noprimary=noprimary, requiresecondary=requiresecondary,$
           fitspline=fitspline, splinespace=splinespace, $
+          fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
           fitramp=fitramp, fitwavelet=fitwavelet, $            
+          planetndx=planetndx,transit_star_ndx=transit_star_ndx,$
+          star_bound=star_bound, link_orbit=link_orbit,$
+          planet_is_star=planet_is_star,$
+          extrachi2func=extrachi2func,$
+          ;; nbody inputs
+          nbody=nbody,$
           ;; reparameterization inputs
           fitlogmp=fitlogmp,$
           fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
@@ -1586,13 +1680,14 @@ save, best, filename=prefix + 'amoeba.idl'
 ;; output the best-fit model fluxes/rvs
 bestchi2 = call_function(chi2func,best,modelrv=modelrv,modelflux=modelflux, psname=prefix + 'amoeba')
 printandlog, 'The best loglike found by AMOEBA was ' + strtrim(-bestchi2/2d0,2), logname
+if keyword_set(bestonly) then return
 printandlog, 'It should only be compared against the loglike of the same model with different starting points', logname
 
 ;; initialize the threads
 if nthreads gt 1 then begin
    t0 = systime(/seconds)
    printandlog, 'Initializing ' + strtrim(nthreads,2) + ' threads', logname
-
+   
    ;; load the stellar structure into the common block for each thread
    ;; (can't pass structures between threads, so we have to create it in each thread)
    quiet = !quiet
@@ -1606,7 +1701,7 @@ if nthreads gt 1 then begin
    
    ;; get the current working directory (make sure all threads start there)
    cd, current=cwd
-
+   
    for i=0L, nthreads-1 do begin
       ;; replicate copies the IDLBridge by reference, not by value!! reinitialize here
       thread_array[i].obridge = obj_new("IDL_IDLBridge", output=!null)
@@ -1621,25 +1716,25 @@ if nthreads gt 1 then begin
          
          ;; undefined variable; skip it
          if strpos(helpoutput[j],'UNDEFINED') eq 16 then continue
-
+         
          entries = strsplit(helpoutput[j],/extract)
-
+         
          ;; either a long variable name that spans two lines, or not a variable
          if strpos(helpoutput[j],'=') ne 26 then begin
-
+            
             ;; not a variable; skip it
             if strpos(helpoutput[j+1],'=') ne 26 then continue
-
+            
             ;; undefined variable, skip it
             if strpos(helpoutput[j+1],'UNDEFINED') eq 16 then continue
-
+            
             ;; if it's not a lone (long) variable name, skip it
             if n_elements(entries) ne 1 then continue
-
+            
             ;; this line is the name of a long variable name
             ;; skip the next line, which is its value
             j++
-
+            
          endif else if n_elements(entries) gt 4 then begin
             ;; catch N-dimentional arrays and strings with spaces
             if strpos(helpoutput[j],'Array') ne 28 and strpos(helpoutput[j],'STRING') ne 16 then continue
@@ -1651,7 +1746,7 @@ if nthreads gt 1 then begin
       endfor
       ;; disable NaN warnings inside each thread
       thread_array[i].obridge->setvar,'!except',0
-
+      
       ;; make sure each thread is run from the current working directory
       thread_array[i].obridge->setvar,'cwd',cwd
       thread_array[i].obridge->execute,'cd, cwd'
@@ -1663,7 +1758,7 @@ if nthreads gt 1 then begin
          savfile = filepath('exofastv2.sav',root_dir=getenv('EXOFAST_PATH'))
          thread_array[i].obridge->execute, "restore, '" + savfile + "'"
       endif
-
+      
       ;; create the stellar stucture within each thread
       thread_array[i].obridge->execute,$
          'ss = mkss(priorfile=priorfile, prefix=prefix,'+$
@@ -1671,6 +1766,7 @@ if nthreads gt 1 then begin
          'astrompath=astrompath, dtpath=dtpath,'+$
          'fluxfile=fluxfile, mistsedfile=mistsedfile,'+$
          'sedfile=sedfile,specphotpath=specphotpath,'+$
+         'whitedwarf=whitedwarf,'+$
          'noavprior=noavprior,'+$
          'fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,'+$
          'fehsedfloor=fehsedfloor, oned=oned,'+$
@@ -1680,6 +1776,7 @@ if nthreads gt 1 then begin
          'massloss=massloss,massemfloor=massemfloor,'+$
          'teffemfloor=teffemfloor, fehemfloor=fehemfloor,'+$
          'rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,'+$
+         'mstaremfloor=mstaremfloor,model_covar=model_covar,'+$
          'fitthermal=fitthermal, fitellip=fitellip,'+ $
          'fitreflect=fitreflect,fitphase=fitphase,'+ $
          'fitbeam=fitbeam, derivebeam=derivebeam,'+ $
@@ -1691,6 +1788,7 @@ if nthreads gt 1 then begin
          'circular=circular,tides=tides,'+$
          'alloworbitcrossing=alloworbitcrossing,'+$
          'chen=chen, i180=i180,'+$
+         'search_period_alias=search_period_alias,'+$
          'fitslope=fitslope, fitquad=fitquad,rvepoch=rvepoch,'+$
          'noclaret=noclaret,'+$
          'ttvs=ttvs, tivs=tivs, tdeltavs=tdeltavs,'+$
@@ -1698,7 +1796,13 @@ if nthreads gt 1 then begin
          'rejectflatmodel=rejectflatmodel,'+$
          'noprimary=noprimary, requiresecondary=requiresecondary,'+$
          'fitspline=fitspline, splinespace=splinespace,'+$
+         'fitsubspline=fitsubspline, subsplinespace=subsplinespace,'+$
          'fitramp=fitramp, fitwavelet=fitwavelet,'+$
+         'planetndx=planetndx, transit_star_ndx=transit_star_ndx,'+$
+         'star_bound=star_bound, link_orbit=link_orbit,'+$
+         'planet_is_star=planet_is_star,'+$
+         'extrachi2func=extrachi2func,'+$
+         'nbody=nbody,'+$
          'fitlogmp=fitlogmp,'+$
          'fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign,'+$
          'fittt=fittt, earth=earth,'+$
@@ -1708,64 +1812,61 @@ if nthreads gt 1 then begin
          '/silent,'+$
          'chi2func=chi2func,'+$
          'logname=logname, badstart=badstart)'
+      ;; tell each child how many threads are in use so chi2func can
+      ;; choose stop vs return on "should never happen" errors
+      thread_array[i].obridge->execute, 'ss.nthreads = ' + strtrim(nthreads,2) + 'L'
    endfor
    printandlog, "Initializing threads completed in " + string(systime(/seconds)-t0,format='(f0.1)') + ' seconds', logname
+   
+endif
+   
+;; do the MCMC fit
+exofast_demcpt_multi, best, chi2func, pars, chi2=chi2,$
+                      nthin=nthin,maxsteps=maxsteps, maxtime=maxtime, $
+                      ntemps=ntemps, tf=tf, dontstop=dontstop, $
+                      burnndx=burnndx, goodchains=goodchains, seed=seed, randomfunc=randomfunc, $
+                      gelmanrubin=gelmanrubin, tz=tz, maxgr=maxgr, mintz=mintz, $
+                      stretch=stretch, logname=logname, angular=angular, $
+                      keephot=keephot, hotpars=hotpars, hotchi2=hotchi2, thread_array=thread_array
 
+if pars[0] eq -1 then begin
+   printandlog, 'MCMC Failed to find a stepping scale. This usually means one or more parameters are unconstrained by the data or priors.', logname
 endif
 
-;; do the MCMC fit
-if not keyword_set(bestonly) then begin
+bad = where(tz lt mintz or gelmanrubin gt maxgr,nbad)
+if bad[0] ne -1 then begin
+   printandlog, 'WARNING: The Gelman-Rubin statistic indicates ' + $
+                'the following parameters are not well-mixed', logname
+   printandlog, '    Parameter   Rz     Tz', logname
+   for i=0, nbad-1 do printandlog, string(name[bad[i]], gelmanrubin[bad[i]],tz[bad[i]], format='(a13,x,2(f0.4,x))'), logname
+endif
+printandlog, 'Synthesizing results; for long chains and/or many fitted parameters, this may take up to 15 minutes', logname
 
-   exofast_demcpt_multi, best, chi2func, pars, chi2=chi2,$
-                         nthin=nthin,maxsteps=maxsteps, maxtime=maxtime, $
-                         ntemps=ntemps, tf=tf, dontstop=dontstop, $
-                         burnndx=burnndx, goodchains=goodchains, seed=seed, randomfunc=randomfunc, $
-                         gelmanrubin=gelmanrubin, tz=tz, maxgr=maxgr, mintz=mintz, $
-                         stretch=stretch, logname=logname, angular=angular, $
-                         keephot=keephot, hotpars=hotpars, hotchi2=hotchi2, thread_array=thread_array
-   
-   if pars[0] eq -1 then begin
-      printandlog, 'MCMC Failed to find a stepping scale. This usually means one or more parameters are unconstrained by the data or priors.', logname
-   endif
+;; combine all chains
+sz = size(pars)
+npars = sz[1]
+nsteps = sz[2]
+nchains = sz[3]
+pars = reform(pars,npars,nsteps*nchains)
+chi2 = reform(chi2,nsteps*nchains)
+minchi2 = min(chi2,bestndx)
 
-   bad = where(tz lt mintz or gelmanrubin gt maxgr,nbad)
-   if bad[0] ne -1 then begin
-      printandlog, 'WARNING: The Gelman-Rubin statistic indicates ' + $
-                   'the following parameters are not well-mixed', logname
-      printandlog, '    Parameter   Rz     Tz', logname
-      for i=0, nbad-1 do printandlog, string(name[bad[i]], gelmanrubin[bad[i]],tz[bad[i]], format='(a13,x,2(f0.4,x))'), logname
-   endif
-   printandlog, 'Synthesizing results; for long chains and/or many fitted parameters, this may take up to 15 minutes', logname
-
-   ;; combine all chains
-   sz = size(pars)
-   npars = sz[1]
-   nsteps = sz[2]
-   nchains = sz[3]
-   pars = reform(pars,npars,nsteps*nchains)
-   chi2 = reform(chi2,nsteps*nchains)
-   minchi2 = min(chi2,bestndx)
-   
-   printandlog, 'The best loglike found by MCMC was ' + strtrim(-minchi2/2d0,2), logname
-   printandlog, 'It should only be compared against the loglike of the same model with different starting points', logname
-   printandlog, '', logname
-   printandlog, 'Use BIC and AIC to compare different models', logname
-   bic = nfit*alog(ss.ndata) + minchi2
-   aic = 2d0*nfit + minchi2
-   printandlog, 'NDATA = ' + strtrim(ss.ndata,2),logname
-   printandlog, 'NFIT = ' + strtrim(nfit,2),logname
-   printandlog, 'BIC = ' + strtrim(bic,2),logname
-   printandlog, 'AIC = ' + strtrim(aic,2),logname
-   if minchi2 lt bestchi2 then begin
-      printandlog, 'WARNING: MCMC found a better model that AMOEBA.', logname
-      printandlog, 'Using mkprior to refine your starting values and refitting', logname
-      printandlog, 'may result in a faster and more robust answer.', logname
-      printandlog, 'Look at the chain plot before you trust this fit.', logname
-   endif
-endif else begin
-   pars = reform(best[tofit],n_elements(tofit),1)
-   bestndx = 0
-endelse
+printandlog, 'The best loglike found by MCMC was ' + strtrim(-minchi2/2d0,2), logname
+printandlog, 'It should only be compared against the loglike of the same model with different starting points', logname
+printandlog, '', logname
+printandlog, 'Use BIC and AIC to compare different models', logname
+bic = nfit*alog(ss.ndata) + minchi2
+aic = 2d0*nfit + minchi2
+printandlog, 'NDATA = ' + strtrim(ss.ndata,2),logname
+printandlog, 'NFIT = ' + strtrim(nfit,2),logname
+printandlog, 'BIC = ' + strtrim(bic,2),logname
+printandlog, 'AIC = ' + strtrim(aic,2),logname
+if minchi2 lt bestchi2 then begin
+   printandlog, 'WARNING: MCMC found a better model that AMOEBA.', logname
+   printandlog, 'Using mkprior to refine your starting values and refitting', logname
+   printandlog, 'may result in a faster and more robust answer.', logname
+   printandlog, 'Look at the chain plot before you trust this fit.', logname
+endif
 
 ;; generate the model fit from the best MCMC values, not AMOEBA
 bestamoeba = best
@@ -1779,6 +1880,9 @@ ss.verbose = keyword_set(verbose)
 ;; make a new stellar system structure with only fitted and derived
 ;; parameters, populated by the pars array
 ;mcmcss = mcmc2str(pars, ss)
+
+;; this is a bad way to do it and requires that nothing about the
+;; setup has changed between the start and finish. 
 mcmcss = mkss(priorfile=priorfile, $
               prefix=prefix,$
               ;; data file inputs
@@ -1787,6 +1891,7 @@ mcmcss = mkss(priorfile=priorfile, $
               ;; SED model inputs
               fluxfile=fluxfile, mistsedfile=mistsedfile, $
               sedfile=sedfile, specphotpath=specphotpath,$
+              whitedwarf=whitedwarf,$
               noavprior=noavprior,$
               fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor,$
               fehsedfloor=fehsedfloor, oned=oned,$
@@ -1797,6 +1902,7 @@ mcmcss = mkss(priorfile=priorfile, $
               massloss=massloss,massemfloor=massemfloor,$
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+              mstaremfloor=mstaremfloor,model_covar=model_covar,$
               ;; BEER model inputs
               fitthermal=fitthermal, fitellip=fitellip, $
               fitreflect=fitreflect, fitphase=fitphase,$
@@ -1811,6 +1917,7 @@ mcmcss = mkss(priorfile=priorfile, $
               circular=circular, tides=tides, $
               alloworbitcrossing=alloworbitcrossing,$
               chen=chen, i180=i180,$
+              search_period_alias=search_period_alias,$
               ;; RV inputs
               fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch, $
               ;; transit inputs
@@ -1820,7 +1927,14 @@ mcmcss = mkss(priorfile=priorfile, $
               rejectflatmodel=rejectflatmodel,$
               noprimary=noprimary, requiresecondary=requiresecondary,$
               fitspline=fitspline, splinespace=splinespace, $
-              fitramp=fitramp, fitwavelet=fitwavelet, $            
+              fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
+              fitramp=fitramp, fitwavelet=fitwavelet, $
+              planetndx=planetndx,transit_star_ndx=transit_star_ndx,$
+              star_bound=star_bound, link_orbit=link_orbit,$
+              planet_is_star=planet_is_star,$
+              extrachi2func=extrachi2func,$
+              ;; nbody inputs
+              nbody=nbody,$
               ;; reparameterization inputs
               fitlogmp=fitlogmp,$
               fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
@@ -1836,6 +1950,21 @@ mcmcss = mkss(priorfile=priorfile, $
               chi2func=chi2func, $
               logname=logname, $
               best=best, badstart=badstart)
+
+if n_elements((*mcmcss.tofit)[0,*]) ne nfit then begin
+   printandlog, '********************************************************'
+   printandlog, 'ERROR: the number of fitted parameters has changed!',ss.logname
+   printandlog, 'The reported parameters will be scrambled relative to their optimized values!', ss.logname
+   printandlog, 'You cannot fix derived parameters',ss.logname
+   printandlog, 'Input files cannot be modified during the fit!', ss.logname
+   printandlog, 'Stopping here to debug. You may be able to recover your fit if you restore your input files,', ss.logname
+   printandlog, 'call mkss again (see the $EXOFAST_PATH/exofastv2.pro source code just above this error message), and type .con,', ss.logname
+   printandlog, 'But the easiest thing to do is to restart and do not change your input files.', ss.logname
+   printandlog, 'If you are sure you have not changed your input files, this is a serious bug.', ss.logname
+   printandlog, 'Do not exit IDL and contact jason.eastman@cfa.harvard.edu', ss.logname
+   printandlog, '*********************************************************'
+   stop
+endif
 
 if (size(mcmcss))[2] ne 8 then return
 
@@ -1872,6 +2001,7 @@ exofast_plotdist_corner, mcmcss, pdfname=parfile, covarname=covarfile,nocovar=no
 ;; save the chains for additional analysis 
 ;; wait until here because many things are populated in exofast_plotdist_corner
 idlfile = prefix + 'mcmc.idl'
+csv2nea, csvfile ;; generate a file to upload to the NASA Exoplanet Archive
 
 ;; make a new prior file to start at the best fit found here
 priorfileparts = strsplit(priorfile,'.',/extract,/preserve_null)
@@ -1893,7 +2023,7 @@ endelse
 exofast_latextab2, mcmcss, caption=caption, label=label,texfile=texfile
 exofast_plotchains, mcmcss, chainfile=chainfile, logname=logname
 
-if (total(mcmcss.ttvs) gt 0 or ~keyword_set(skiptt)) and mcmcss.ntran gt 0 then begin
+if (total(mcmcss.ttvs) gt 0) or (~keyword_set(skiptt)) and mcmcss.ntran gt 0 then begin
    printandlog, 'The fit is done and can be interrupted without losing any results', logname
    printandlog, 'Now generating a table of the numerically solved times of ', logname
    printandlog, 'minimum projected separation, depth, and impact parameters for',logname
@@ -1921,6 +2051,8 @@ if (total(mcmcss.ttvs) gt 0 or ~keyword_set(skiptt)) and mcmcss.ntran gt 0 then 
    ;; generate a plot of the tdeltavs 
    ;; *** I think this breaks for multiple planets***
    if total(mcmcss.tdeltavs) gt 1 then begin
+      if mcmcss.nplanets gt 1 then $
+         printandlog, 'WARNING: plotting tdeltavs in multi-planet systems probably does not work', mcmcss.logname
       plot_tdeltav, prefix + 'transits.csv'
    endif
 

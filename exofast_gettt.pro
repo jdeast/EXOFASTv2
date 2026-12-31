@@ -182,7 +182,7 @@ for i=0L, nsteps-1 do begin
          endif
 
          ;; calculate T_{S,T} if the occultation data overlaps the transit
-         if maxbjds gt (thists-t14s/2d0) and minbjds lt (thists-t14s/2d0) then begin
+         if maxbjds gt (thists-t14s/2d0) and minbjds lt (thists+t14s/2d0) then begin
         
             ;; find the minimum projected separation during the transit
             ;; assumes time of conjunction is the time of transit to

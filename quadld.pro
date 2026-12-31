@@ -189,8 +189,8 @@ for i=0L, nbad-1 do begin
       for j=0, nteff-1 do begin
          for k=0, nfeh-1 do begin
             
-            a3[i,j,k] = a2[logggd[l],teffgd[j],fehgd[k]]
-            b3[i,j,k] = b2[logggd[l],teffgd[j],fehgd[k]]
+            a3[l,j,k] = a2[logggd[l],teffgd[j],fehgd[k]]
+            b3[l,j,k] = b2[logggd[l],teffgd[j],fehgd[k]]
        
          endfor
       endfor

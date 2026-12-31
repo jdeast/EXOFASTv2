@@ -78,9 +78,9 @@ for i=0L, nlines-1 do begin
       ;; (but still start at best fit)
       
       width = strtrim(priorwidth,2)
-      if finite(upperbound) then upperbound = strtrim(upperbound,2) $
+      if finite(upperbound) then upperbound = string(upperbound,format='(f0.30)') $
       else upperbound = 'Inf'
-      if finite(lowerbound) then lowerbound = strtrim(lowerbound,2) $
+      if finite(lowerbound) then lowerbound = string(lowerbound,format='(f0.30)') $
       else lowerbound = '-Inf'
       line = label + ' ' + priorval + ' ' + width + ' ' + lowerbound + ' ' + upperbound + ' ' + bestval
       
@@ -88,9 +88,9 @@ for i=0L, nlines-1 do begin
       ;; if just bounds were supplied, keep the bounds, but adjust the
       ;; starting value to the best fit value
       width = '-1'
-      if finite(upperbound) then upperbound = strtrim(upperbound,2) $
+      if finite(upperbound) then upperbound = string(upperbound,format='(f0.30)') $
       else upperbound = ''
-      if finite(lowerbound) then lowerbound = strtrim(lowerbound,2) $
+      if finite(lowerbound) then lowerbound = string(lowerbound,format='(f0.30)') $
       else begin
          if upperbound eq '' then lowerbound = '' $
          else lowerbound = '-Inf'
@@ -152,10 +152,10 @@ for i=0L, n_elements(priors)-1 do begin
    if map[1] eq -1d0 then continue ;; not a map, skip it
 
    if not isinit then begin
-      printf, lun, '# intializing linked parameters'
+      printf, lun, '# initializing linked parameters'
       isinit = 1
    endif
-      
+
    if map[4] ne -1 then begin
       ;; detrending parameter
       line = getpriorline2((*mcmcss.(map[0])[map[1]].(map[2])[map[3]]).(map[4])[map[5]], ndx, num=round(map[1]), ss=mcmcss)
@@ -163,6 +163,8 @@ for i=0L, n_elements(priors)-1 do begin
       ;; not a detrending parameter
       line = getpriorline2(mcmcss.(map[0])[map[1]].(map[2])[map[3]], ndx, num=round(map[1]), ss=mcmcss)
    endif
+
+;if strpos(line,'dilute') ne -1 then stop
    
    if line ne '' then printf, lun, line
 

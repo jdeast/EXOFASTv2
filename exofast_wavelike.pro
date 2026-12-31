@@ -52,7 +52,7 @@ J = fix(J)
 info = WV_FN_DAUBECHIES(2,wavelet,scaling,ioff,joff)
 wv = wv_dwt(x,wavelet,scaling,ioff,joff)
 
-sm2 = sigma_r^2*(gamma eq 1 ? 1d0/(2d0*alog(2d0)) : 2-2^gamma)+sigma_w^2
+sm2 = sigma_r^2*(gamma eq 1 ? 1d0/(4d0*alog(2d0)) : 2-2^gamma)+sigma_w^2
 sum = wv[0]^2/sm2+alog(2d0*!DPI*sm2)
 
 for i=1,J do begin

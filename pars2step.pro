@@ -9,18 +9,37 @@ mearth = ss.constants.gmearth/ss.constants.gmsun ;; m_sun
 rearth = ss.constants.rearth/ss.constants.rsun  ;; r_sun
 sigmaB = ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2 ;; Stefan-Boltzmann constant
 
+maxeep = 808d0
+mineep = 0d0
+neep = 100d0
+eeps = mineep + (maxeep-mineep)/(neep-1)*dindgen(neep)
+chi2 = dblarr(ss.nstars,neep) + !values.d_infinity
+ages = dblarr(ss.nstars,neep) + !values.d_infinity
+
 ;; derive the stellar mass
 for i=0, ss.nstars-1 do begin
+
+   star = 0
    if ss.star[i].mstar.userchanged then begin
       ss.star[i].logmstar.value = alog10( ss.star[i].mstar.value )
+      ss.star[i].logmstar.userchanged = 1B
       if ss.star[i].mstar.scale ne 0d0 then $
          ss.star[i].logmstar.scale = ss.star[i].mstar.scale/(alog(10d0)*ss.star[i].mstar.value)
+      star = getstar('MSUN',ss.star[i].mstar.value,minmass=0.1d0)
    endif
    ss.star[i].mstar.value = 10^ss.star[i].logmstar.value
 
    ;; derive teff, teffsed, feh, fehsed
-   if ss.star[i].teffsed.userchanged and ~ss.star[i].teff.userchanged then ss.star[i].teff.value = ss.star[i].teffsed.value
-   if ss.star[i].teff.userchanged and ~ss.star[i].teffsed.userchanged then ss.star[i].teffsed.value = ss.star[i].teff.value
+   if ss.star[i].teffsed.userchanged and ~ss.star[i].teff.userchanged then begin
+      ss.star[i].teff.value = ss.star[i].teffsed.value
+      star = getstar('TEFF',ss.star[i].teff.value,minmass=0.1d0)
+   endif      
+
+   if ss.star[i].teff.userchanged and ~ss.star[i].teffsed.userchanged then begin
+      ss.star[i].teffsed.value = ss.star[i].teff.value
+      star = getstar('TEFF',ss.star[i].teff.value,minmass=0.1d0)
+   endif
+   
    if ss.star[i].fehsed.userchanged and ~ss.star[i].feh.userchanged then ss.star[i].feh.value = ss.star[i].fehsed.value
    if ss.star[i].feh.userchanged and ~ss.star[i].fehsed.userchanged then ss.star[i].fehsed.value = ss.star[i].feh.value
    if ss.star[i].feh.userchanged and ~ss.star[i].initfeh.userchanged then ss.star[i].initfeh.value = ss.star[i].feh.value
@@ -29,9 +48,35 @@ for i=0, ss.nstars-1 do begin
    if ss.star[i].rstarsed.userchanged and ~ss.star[i].rstar.userchanged then begin
       ss.star[i].rstar.value = ss.star[i].rstarsed.value
       ss.star[i].rstar.userchanged = 1B
+      star = getstar('R_RSUN',ss.star[i].rstar.value,minmass=0.1d0)
    endif
-   if ss.star[i].rstar.userchanged and ~ss.star[i].rstarsed.userchanged then ss.star[i].rstarsed.value = ss.star[i].rstar.value
+   if ss.star[i].rstar.userchanged and ~ss.star[i].rstarsed.userchanged then begin
+      ss.star[i].rstarsed.value = ss.star[i].rstar.value
+      star = getstar('R_RSUN',ss.star[i].rstar.value,minmass=0.1d0)
+   endif
 
+   ;; initialize mass, radius, teff according to mamajek's dwarf table
+   if ~ss.star[i].rstar.userchanged and (size(star))[2] eq 8 then begin
+      ss.star[i].rstar.value = star.r_rsun
+      print, "initializing rstar to " + strtrim(star.r_rsun,2) + " based on Mamajek's dwarf table"
+   endif
+   
+   if ~ss.star[i].rstarsed.userchanged and (size(star))[2] eq 8 then ss.star[i].rstarsed.value = ss.star[i].rstar.value
+      
+   if ~ss.star[i].teff.userchanged and (size(star))[2] eq 8 then begin
+      ss.star[i].teff.value = star.teff
+      print, "initializing teff to " + strtrim(star.teff,2) + " based on Mamajek's dwarf table"
+   endif
+
+   if ~ss.star[i].teffsed.userchanged and (size(star))[2] eq 8 then ss.star[i].teffsed.value = ss.star[i].teff.value
+
+   if ~ss.star[i].mstar.userchanged and (size(star))[2] eq 8 then begin
+      ss.star[i].mstar.value = star.msun
+      print, "initializing mstar to " + strtrim(star.msun,2) + " based on Mamajek's dwarf table"
+   endif
+
+   if ~ss.star[i].logmstar.userchanged and (size(star))[2] eq 8 then ss.star[i].logmstar.value = alog10(star.msun)
+   
    ;; derive the distance from the parallax, if given
    if ~ss.star[i].distance.userchanged and ss.star[i].parallax.userchanged then $
       ss.star[i].distance.value = 1d3/ss.star[i].parallax.value
@@ -63,13 +108,8 @@ for i=0, ss.nstars-1 do begin
    endif
    
    ;; if not specified, refine the starting value for eep (max out at 808)
-   if (ss.mist[i] or ss.parsec[i]) and ~ss.star[i].eep.userchanged and (ss.star[i].mstar.userchanged or ss.star[i].rstar.userchanged or ss.star[i].teff.userchanged) then begin  
-      maxeep = 808d0
-      mineep = 0d0
-      neep = 100d0
-      eeps = mineep + (maxeep-mineep)/(neep-1)*dindgen(neep)
-      chi2 = dblarr(neep) + !values.d_infinity
-      ages = dblarr(neep) + !values.d_infinity
+   if (ss.mist[i] or ss.parsec[i]) and ~ss.star[i].eep.userchanged and $
+      (ss.star[i].mstar.userchanged or ss.star[i].rstar.userchanged or ss.star[i].teff.userchanged) then begin  
 
       for j=0L, neep-1 do begin
          if ss.mist[i] then begin
@@ -78,11 +118,20 @@ for i=0, ss.nstars-1 do begin
                                         ss.star[i].rstar.value,ss.star[i].feh.value,mistage=mistage,fitage=1,$
                                         /allowold,tefffloor=ss.teffemfloor,fehfloor=ss.fehemfloor,$
                                         rstarfloor=ss.rstaremfloor, agefloor=ss.ageemfloor)
+            if ~ss.star[i].age.userchanged then begin
+               ;; do it again based on the MIST age
+               mistchi2 =  massradius_mist(eeps[j],ss.star[i].mstar.value,ss.star[i].initfeh.value,$
+                                           mistage,ss.star[i].teff.value,$
+                                           ss.star[i].rstar.value,ss.star[i].feh.value,mistage=mistage,fitage=1,$
+                                           /allowold,tefffloor=ss.teffemfloor,fehfloor=ss.fehemfloor,$
+                                           rstarfloor=ss.rstaremfloor, agefloor=ss.ageemfloor)
+            endif
+
             if eeps[j] lt 202 then mistchi2+=30 ;; penalize PMS stars
             if finite(mistchi2) then begin
                if mistage gt 13.82d0 then break
-               chi2[j] = mistchi2
-               ages[j] = mistage
+               chi2[i,j] = mistchi2
+               ages[i,j] = mistage
             endif
          endif else if ss.parsec[i] then begin
             parsecchi2 =  massradius_parsec(eeps[j],ss.star[i].mstar.value,ss.star[i].initfeh.value,$
@@ -91,14 +140,43 @@ for i=0, ss.nstars-1 do begin
                                             parsec_age=parsec_age,fitage=1,/allowold,$
                                             tefffloor=ss.teffemfloor,fehfloor=ss.fehemfloor,$
                                             rstarfloor=ss.rstaremfloor, agefloor=ss.ageemfloor)
+            if ~ss.star[i].age.userchanged then begin
+               ;; do it again based on the parsec age
+               parsecchi2 =  massradius_parsec(eeps[j],ss.star[i].mstar.value,ss.star[i].initfeh.value,$
+                                               parsec_age,ss.star[i].teff.value,$
+                                               ss.star[i].rstar.value,ss.star[i].feh.value,$
+                                               parsec_age=parsec_age,fitage=1,/allowold,$
+                                               tefffloor=ss.teffemfloor,fehfloor=ss.fehemfloor,$
+                                               rstarfloor=ss.rstaremfloor, agefloor=ss.ageemfloor)
+            endif
             if eeps[j] lt 202 then parsecchi2+=30 ;; penalize PMS stars
             if finite(parsecchi2) then begin
                if parsec_age gt 13.82d0 then break
-               chi2[j] = parsecchi2
-               ages[j] = parsec_age
-            endif
-         endif
-      endfor
+               chi2[i,j] = parsecchi2
+               ages[i,j] = parsec_age
+            endif                   
+         endif ;; parsec
+      endfor ;; eep
+
+      minchi2 = min(chi2[i,*],ndx)
+      if ~finite(minchi2) then begin
+         printandlog, 'No EEP between 0 and 808 produces a physical star. Adjust starting stellar parameters', ss.logname
+         return, 8
+      endif
+      ss.star[i].eep.value = eeps[ndx]
+      if ~ss.star[i].age.userchanged then ss.star[i].age.value = ages[i,ndx]
+
+   endif ;; teff user changed
+endfor
+
+;; optimize the stars all at once assuming bound (same age)
+;; TODO
+if 0 then begin
+agendx = lonarr((ss.nstars-1)>1,neep)
+for i=1L, ss.stars-1 do begin
+   for j=0L, neep-1 do begin
+      junk = min(abs(ages[0,j]-ages[i,*]),ndx)
+      agendx[i-1,j] = ndx
       minchi2 = min(chi2,ndx)
       if ~finite(minchi2) then begin
          printandlog, 'No EEP between 0 and 808 produces a physical star. Adjust starting stellar parameters', ss.logname
@@ -106,9 +184,9 @@ for i=0, ss.nstars-1 do begin
       endif
       ss.star[i].eep.value = eeps[ndx]
       if ~ss.star[i].age.userchanged then ss.star[i].age.value = ages[ndx]
-      
-   endif
+   endfor
 endfor
+endif   
 
 ;; calculate the span of the data
 minbjd=!values.d_infinity
@@ -136,18 +214,32 @@ for i=0, ss.nplanets-1 do begin
 
    ;; derive the period from log(period)
    if ss.planet[i].period.userchanged then begin
-      ss.planet[i].logp.value = alog10(ss.planet[i].period.value)
+      ss.planet[i].logp.value = alog10(ss.planet[i].period.value/ceil(ss.planet[i].alias.value))
       
       ;; translate the stepping scale from P to logP
       if ss.planet[i].period.scale ne 0d0 then $
          ss.planet[i].logp.scale = ss.planet[i].period.scale/(alog(10d0)*ss.planet[i].period.value)
    endif else if ss.planet[i].logp.userchanged then begin      
-      ss.planet[i].period.value = 10^ss.planet[i].logp.value
+      ss.planet[i].period.value = (10^ss.planet[i].logp.value)/ceil(ss.planet[i].alias.value)
    endif else begin
       printandlog, 'You must set the starting value for the period', ss.logname
       return, 16
    endelse
 
+   if ss.planet_is_star[0] ne -1 then begin
+      link = ss.planet_is_star
+      for j=0L, n_elements(link[0,*])-1 do begin
+
+         planetndx = link[0,j]
+         starAndx = link[1,j]
+         starBndx = ss.planet[planetndx].starndx ;; this is the "host" star
+         
+         ss.planet[planetndx].mpsun.value = 10^ss.star[starAndx].logmstar.value     
+         ss.planet[planetndx].p.value = ss.star[starAndx].rstar.value/ss.star[starBndx].rstar.value
+      
+      endfor
+   endif
+   
    ;; how did the user seed e & omega?
    if ss.planet[i].secosw.userchanged or ss.planet[i].sesinw.userchanged then begin
       ss.planet[i].e.value = ss.planet[i].secosw.value^2 + ss.planet[i].sesinw.value^2
@@ -248,12 +340,12 @@ for i=0, ss.nplanets-1 do begin
    if ~ss.planet[i].ecosw.userchanged then ss.planet[i].ecosw.value = ss.planet[i].e.value*cos(ss.planet[i].omega.value)
    if ~ss.planet[i].esinw.userchanged then ss.planet[i].esinw.value = ss.planet[i].e.value*sin(ss.planet[i].omega.value)
    if ~ss.planet[i].vcve.userchanged then ss.planet[i].vcve.value = sqrt(1d0-ss.planet[i].e.value^2)/(1d0+ss.planet[i].esinw.value)
-
+   
    ;; if the user sets e or omega, 
    ;; we need to make sure our combination of vcve/lcosw/lsinw/lsinw2/sign will recover it
    e1 = vcve2e(ss.planet[i].vcve.value,omega=ss.planet[i].omega.value, sign=0B)
    e2 = vcve2e(ss.planet[i].vcve.value,omega=ss.planet[i].omega.value, sign=1B)
-  
+   
    if abs(ss.planet[i].e.value - e1) lt 1d-8 then ss.planet[i].sign.value = 0.5 $
    else if abs(ss.planet[i].e.value - e2) lt 1d-8 then ss.planet[i].sign.value = 1.5 $
    else begin
@@ -289,6 +381,9 @@ endif else begin
       ss.planet[i].lsinw2.value = ss.planet[i].lsinw.value
 endelse
 
+   ;; this will get undone by step2pars
+   vcve = ss.planet[i].vcve.value/(ceil(ss.planet[i].alias.value)^(1d0/3d0))
+   
    ;; how did the user seed rp/rstar?
    if ss.planet[i].p.userchanged then begin
       if ~ss.planet[i].rpearth.userchanged then $
@@ -316,21 +411,26 @@ endelse
       ss.planet[i].cosi.value = cos(ss.planet[i].i.value)
    endif else if ss.planet[i].chord.userchanged then begin
       if ~ss.planet[i].chord.fit then $
-         printandlog, 'changing starting value for chord when not fitting chord is not supported', ss.logname
-;      ;; need to know rp/rstar, a/rstar, mpsun, inc (!) first
-;      ss.planet[i].b.value = sqrt((1d0+ss.planet[i].p.value)^2-ss.planet[i].chord.value^2)
-;      ss.planet[i].cosi.value = ss.planet[i].b.value/$
-;                                (ss.planet[i].ar.value*(1d0-ss.planet[i].e.value^2)/(1d0+ss.planet[i].esinw.value))
-;      ss.planet[i].i.value = acos(ss.planet[i].cosi.value)
-      sini = 1d0
+         printandlog, 'changing starting value for chord_' + strtrim(i,2) + ' ignores mplanet when determining value for cosi', ss.logname
+
+      ss.planet[i].b.value = sqrt((1d0+ss.planet[i].p.value)^2-ss.planet[i].chord.value^2)
+      arsun=(G*(ss.star[ss.planet[i].starndx].mstar.value)*ss.planet[i].period.value^2/(4d0*!dpi^2))^(1d0/3d0) ;; semi-major axis in r_sun
+      ar = arsun/ss.star[ss.planet[i].starndx].rstar.value                                                     ;; a/rstar (unitless)
+      
+      ;; need to know a/rstar, mpsun, inc (!) first
+      ss.planet[i].cosi.value = ss.planet[i].b.value/(ar*(1d0-ss.planet[i].e.value^2)/(1d0+ss.planet[i].esinw.value))
+      ss.planet[i].i.value = acos(ss.planet[i].cosi.value)
+      sini = sin(ss.planet[i].i.value)
    endif else if ss.planet[i].b.userchanged then begin
       if ~ss.planet[i].b.fit then $
-         printandlog, 'changing starting value for b when not fitting b is not supported', ss.logname
-;      ;; need to know a/rstar, mpsun, inc (!) first
-;      ss.planet[i].cosi.value = ss.planet[i].b.value/$
-;                                (ss.planet[i].ar.value*(1d0-ss.planet[i].e.value^2)/(1d0+ss.planet[i].esinw.value))
-;      ss.planet[i].i.value = acos(ss.planet[i].cosi.value)
-      sini = 1d0
+         printandlog, 'changing starting value for b_' + strtrim(i,2) + ' ignores mplanet when determining starting value for cosi', ss.logname
+
+      ;; ignore mplanet
+      arsun=(G*(ss.star[ss.planet[i].starndx].mstar.value)*ss.planet[i].period.value^2/(4d0*!dpi^2))^(1d0/3d0) ;; semi-major axis in r_sun
+      ar = arsun/ss.star[ss.planet[i].starndx].rstar.value                                                     ;; a/rstar (unitless)
+      ss.planet[i].cosi.value = ss.planet[i].b.value/(ar*(1d0-ss.planet[i].e.value^2)/(1d0+ss.planet[i].esinw.value))
+      ss.planet[i].i.value = acos(ss.planet[i].cosi.value)
+      sini = sin(ss.planet[i].i.value)
    endif else begin
       ;; use the default cosi starting value
       ss.planet[i].i.value = acos(ss.planet[i].cosi.value)

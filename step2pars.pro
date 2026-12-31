@@ -71,7 +71,7 @@ for i=0, ss.nplanets-1 do begin
    ss.planet[i].mpearth.value = ss.planet[i].mpsun.value/mearth ;; m_earth
 
    ;; derive the radius of the planet   
-   ss.planet[i].rpsun.value = ss.planet[i].p.value*ss.star[ss.planet[i].starndx].rstar.value ;; r_sun
+   ss.planet[i].rpsun.value = ss.planet[i].p.value*ss.star[ss.planet[i].starndx].rstar.value ;; r_sun   
    ss.planet[i].rp.value = ss.planet[i].rpsun.value/rjup ;; r_jupiter
    ss.planet[i].rpearth.value = ss.planet[i].rpsun.value/rearth ;; r_earth
 
@@ -82,7 +82,7 @@ for i=0, ss.nplanets-1 do begin
    endif
 
    ;; derive period
-   ss.planet[i].period.value = 10^ss.planet[i].logp.value
+   ss.planet[i].period.value = 10^ss.planet[i].logp.value/ceil(ss.planet[i].alias.value)
 
    ;; possible e/omega/i/mp parameterizations are:
    ;; secosw, sesinw, cosi
@@ -92,10 +92,15 @@ for i=0, ss.nplanets-1 do begin
    ;; e, omega, cosi
 
    ;; derive eccentricity and argument of periastron
-   if ss.planet[i].secosw.fit and ss.planet[i].sesinw.fit then begin
+   if (ss.planet[i].secosw.fit and ss.planet[i].sesinw.fit) or $
+      (ss.link_orbit[0] ne -1 and (where(ss.link_orbit eq i))[0] ne -1) then begin
       ss.planet[i].e.value = ss.planet[i].secosw.value^2 + ss.planet[i].sesinw.value^2
       ss.planet[i].omega.value = atan(ss.planet[i].sesinw.value,ss.planet[i].secosw.value)
    endif else if ss.planet[i].vcve.fit then begin
+
+      ;; keep the transit duration ~constant as we jump to different period aliases
+      ;; what does this do to priors?
+      ss.planet[i].vcve.value = ss.planet[i].vcve.value*(ceil(ss.planet[i].alias.value)^(1d0/3d0))
 
       ;; what sign of the quadratic solution?
 ;      if ss.planet[i].sign2.fit then begin
@@ -108,28 +113,7 @@ for i=0, ss.nplanets-1 do begin
          sign = (lsq ge 0.5d0) ;; if L^2 >= 0.5, use the positive solution to the quadratic!
       endelse
 
-if 0 then begin
-      ;; this ensures continuity across the vcve=1 boundary 
-      ;; (as much as physically possible)
-      if ss.planet[i].lsinw2.fit then begin
-         if ss.planet[i].vcve.value gt 1d0 and ss.planet[i].lsinw2.value ge 0 and ~sign then begin
-            ss.planet[i].lsinw.value = -ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value + 1d0
-         endif else if ss.planet[i].vcve.value le 1d0 and ss.planet[i].lsinw2.value lt 0 and sign then begin
-            ss.planet[i].lsinw.value = -ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value - 1d0
-         endif else begin 
-            ss.planet[i].lsinw.value = ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value
-         endelse
-      endif
-endif else begin
-;   ss.planet[i].lsinw.value = ss.planet[i].lsinw2.value
-;   ss.planet[i].sign.value = ss.planet[i].sign2.value
-endelse
-
       ;; based on L*cos(omega) and L*sin(omega)
-;if (ss.planet[i].lsinw2.fit or ss.planet[i].lsinw.fit) and ss.planet[i].lcosw.fit then begin
       if ss.planet[i].lsinw.fit and ss.planet[i].lcosw.fit then begin
          ss.planet[i].omega.value = atan(ss.planet[i].lsinw.value, ss.planet[i].lcosw.value)
       endif
@@ -146,7 +130,7 @@ endelse
    endif else if ss.planet[i].e.fit and ss.planet[i].omega.fit then begin
       ;; fit e, omega direct
       if ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
-         if keyword_set(verbose) then printandlog, 'Eccentricity not allowed'
+         if keyword_set(verbose) then printandlog, 'Eccentricity not allowed', logname
          return, 10
       endif
       ;; scale omega from -pi to pi
@@ -191,8 +175,12 @@ endelse
 
    ;; error checking -- this should never happen
    if ~finite(ss.planet[i].ar.value) then begin
-      printandlog, 'a/rstar is not finite; this should never happen', ss.logname
-      stop
+      printandlog, 'ERROR: a/rstar is not finite for planet ' + strtrim(i,2) + $
+                   ' (mstar=' + strtrim(ss.star[ss.planet[i].starndx].mstar.value,2) + $
+                   ', period=' + strtrim(ss.planet[i].period.value,2) + $
+                   '). This should never happen; please report.', logname
+      if ss.nthreads eq 1 then stop
+      return, 14
    endif
 
    if ss.planet[i].chord.fit then begin
@@ -235,7 +223,17 @@ endif
        ((abs(ss.planet[i].b.value) gt (1d0 + ss.planet[i].p.value) and ~ss.noprimary[i]) or $ ;; primary fit but no primary transit
         (abs(ss.planet[i].bs.value) gt (1d0 + ss.planet[i].p.value) and ss.requiresecondary[i]) )) then begin ;; secondary fit but no secondary eclipse
       if keyword_set(verbose) then printandlog, 'planet ' + strtrim(i,2) + ' does not transit; rejecting step', logname
-      return, 12
+
+;print, i
+;print, ss.planet.b.value
+;print, ss.planet.bs.value
+;print, ss.planet.p.value
+;print, ss.noprimary
+;print, ss.requiresecondary
+;print, ss.fittran
+;stop
+
+return, 12
    endif else if ss.planet[i].cosi.value lt 0 and ~ss.planet[i].i180 then begin
       if keyword_set(verbose) then printandlog, 'cosi for planet ' + strtrim(i,2) + ' out of bounds; rejecting step', logname
       return, 13
@@ -250,15 +248,16 @@ endif
 
    ;; derive RV semi-amplitude
    ss.planet[i].k.value = (2d0*!dpi*G/(ss.planet[i].period.value*(ss.star[ss.planet[i].starndx].mstar.value + ss.planet[i].mpsun.value)^2d0))^(1d0/3d0) * $
-                          ss.planet[i].mpsun.value*sin(ss.planet[i].i.value)/sqrt(1d0-ss.planet[i].e.value^2)*ss.constants.rsun/ss.constants.meter/ss.constants.day ;; m/s
-   
+                          ss.planet[i].mpsun.value*sin(ss.planet[i].i.value)/sqrt(1d0-ss.planet[i].e.value^2)*$
+                          ss.constants.rsun/ss.constants.meter/ss.constants.day ;; m/s
+
    ;; Faigler & Mazeh, 2011
    ;; this assumes alpha_beam = 1d0, when in reality it is between 0.8
    ;; and 1.2
    if ss.planet[i].beam.derive and ~ss.planet[i].beam.fit then $
-      ss.planet[i].beam.value = 4d0*ss.planet[i].k.value/(ss.constants.c/ss.constants.meter) ;; eq 1
+      ss.planet[i].beam.value = 1d6*4d0*ss.planet[i].k.value/(ss.constants.c/ss.constants.meter) ;; eq 1, in ppm
 ;   if ss.planet[i].ellipsoidal.derive then $
-;      ss.planet[i].ellipsoidal.value = ss.planet[i].mpsun.value/ss.star[ss.planet[i].starndx].mstar.value*sin(ss.planet[i].i.value)/ss.planet.ar.value^3*sin(ss.planet[i].i.value) ;; eq 2
+;      ss.planet[i].ellipsoidal.value = 1d6*ss.planet[i].mpsun.value/ss.star[ss.planet[i].starndx].mstar.value*sin(ss.planet[i].i.value)/ss.planet[i].ar.value^3*sin(ss.planet[i].i.value) ;; eq 2, in ppm
 
    ;; derive lambda and bigomega
    ss.planet[i].lambda.value = atan(ss.planet[i].lsinlambda.value,ss.planet[i].lcoslambda.value)

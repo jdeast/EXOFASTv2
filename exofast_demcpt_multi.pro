@@ -371,6 +371,7 @@ nattempt = 0L
 defsysv, '!GDL', exists=runninggdl
 t00 = systime(/seconds)
 nthreads=n_elements(thread_array)
+steps_per_gc = round(10000*nthreads/(nthin*ntemps*nchains)) > 1
 
 ;; start MCMC chain
 for i=resumendx,maxsteps-1L do begin
@@ -389,18 +390,29 @@ for i=resumendx,maxsteps-1L do begin
             ;; Parallel Tempering step (no need to recompute the chi2)
             ;; http://www.lindonslog.com/programming/openmp/parallel-tempering-algorithm-c/
             ;; attempt swap between next hottest chain with probability 1/2
+            ;; exchange the states of temps m and m+1 (temps is 1/T)
+            ;; accept with exp((1/T_m - 1/T_m+1)*(chi2_m - chi2_m+1)/2)
+            ;; the (untempered) determinant cancels in a full swap
             if m ne ntemps-1 and call_function(randomfunc,seed) lt 0.5d0 then begin
-               newpars[tofit] = oldpars[*,j,m+1]
-               newchi2 = oldchi2[j,m+1]
-               det = olddet[j,m+1]
-               if nderived gt 0 then dpar = oldderived[*,j,m+1]             
                nswapattempt++
-               swapped = 1B
-               fac = 1d0
-               exofast_callback, olddet, oldpars, oldchi2, oldderived, nderived, $
-                                 nswap, naccept, temps, randomfunc, swapped, $
-                                 det=det, dpar=dpar, newchi2=newchi2, fac=fac, $
-                                 j=j, m=m, newpars=newpars
+               if call_function(randomfunc,seed) lt $
+                  exp((temps[m]-temps[m+1])*(oldchi2[j,m]-oldchi2[j,m+1])/2d0) then begin
+                  nswap++
+                  swappars = oldpars[*,j,m]
+                  oldpars[*,j,m] = oldpars[*,j,m+1]
+                  oldpars[*,j,m+1] = swappars
+                  swapchi2 = oldchi2[j,m]
+                  oldchi2[j,m] = oldchi2[j,m+1]
+                  oldchi2[j,m+1] = swapchi2
+                  swapdet = olddet[j,m]
+                  olddet[j,m] = olddet[j,m+1]
+                  olddet[j,m+1] = swapdet
+                  if nderived gt 0 then begin
+                     swapderived = oldderived[*,j,m]
+                     oldderived[*,j,m] = oldderived[*,j,m+1]
+                     oldderived[*,j,m+1] = swapderived
+                  endif
+               endif
             endif else begin
 
                ;; a random chain
@@ -447,19 +459,37 @@ for i=resumendx,maxsteps-1L do begin
                      for ithread=threadndx+1,nthreads+threadndx do begin   
                         thread = ithread mod nthreads ;; check the oldest thread first
 
-                        ;; Status values: 0=idle, 1=Executing Command, 2=Completed, 3=Error, 4=Aborted 
+                        ;; Status values: 0=idle, 1=Executing Command, 2=Completed, 3=Error, 4=Aborted
                         thread_status = thread_array[thread].obridge->status()
 
                         ;print, thread, thread_status
 
                         ;; if this thread is not executing, use it
-                        if thread_status ne 1 then begin 
-                           
+                        if thread_status ne 1 then begin
+
+                           ;; consume a pending async error (status 3) so the bridge can be reused;
+                           ;; the step result is discarded (equivalent to an infinite chi2 rejection)
+                           if thread_status eq 3 or thread_status eq 4 then begin
+                              catch, bridge_error
+                              if bridge_error ne 0 then catch, /cancel $
+                              else thread_array[thread].obridge->execute, 'print, 0'
+                              catch, /cancel
+                              printandlog, 'WARNING: thread ' + strtrim(thread,2) + $
+                                           ' recovered from error state; step discarded', logname
+                              thread_array[thread].status = 0
+                           endif
+
+                           ;; JDE 2026-03-05
+                           ;; IDL_BRIDGE has a memory leak. clear it up occasionally
+                           ;; only on cleanly-completed threads to avoid raising a pending error
+                           if thread_status eq 2 and i mod steps_per_gc eq 0 then $
+                              thread_array[thread].obridge->execute, 'heap_gc'
+
                            ;; this thread is not executing, use it
                            ;; (and clean up if necessary)
                            breakloop = 1B ;; break repeat loop
                            threadndx = thread
-                           
+
                            ;; clean up the thread if it's done, not just idle
                            if thread_array[thread].status ne 0 then begin
                               swapped = 0B
@@ -560,6 +590,12 @@ for i=resumendx,maxsteps-1L do begin
       !stopnow=1
    endif
 
+   if file_test('stopnow.txt') then begin
+      printandlog, '', logname
+      printandlog, 'Stop requested by file; stopping', logname
+      !stopnow=1
+   endif
+   
    ;; this allows the user to break at any point
    defsysv, '!STOPNOW', exists=stopnowdefined
    if stopnowdefined then begin

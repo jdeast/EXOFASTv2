@@ -101,7 +101,7 @@ Unsupported IRAC_5.8 Spit58 Unsupported
 Unsupported IRAC_8.0 Spit80 Unsupported
 Unsupported J129 Unsupported Unsupported
 Unsupported Kepler_D51 Unsupported Unsupported
-Unsupported Kepler_Kp Kepler Unsupported
+Unsupported Kepler_Kp Kepler Kepler_Kepler.K
 Unsupported LSST_g Unsupported Unsupported
 Unsupported LSST_i Unsupported Unsupported
 Unsupported LSST_r Unsupported Unsupported
@@ -121,12 +121,12 @@ iSDSS SDSS_i Sloani Misc_APASS.sdss_i
 rSDSS SDSS_r Sloanr Misc_APASS.sdss_r
 uSDSS SDSS_u Sloanu Unsupported
 zSDSS SDSS_z Sloanz Misc_APASS.sdss_z
-Unsupported SkyMapper_g Unsupported Unsupported
-Unsupported SkyMapper_i Unsupported Unsupported
-Unsupported SkyMapper_r Unsupported Unsupported
-Unsupported SkyMapper_u Unsupported Unsupported
-Unsupported SkyMapper_v Unsupported Unsupported
-Unsupported SkyMapper_z Unsupported Unsupported
+Unsupported SkyMapper_g Unsupported SkyMapper_SkyMapper.g
+Unsupported SkyMapper_i Unsupported SkyMapper_SkyMapper.i
+Unsupported SkyMapper_r Unsupported SkyMapper_SkyMapper.r
+Unsupported SkyMapper_u Unsupported SkyMapper_SkyMapper.u
+Unsupported SkyMapper_v Unsupported SkyMapper_SkyMapper.v
+Unsupported SkyMapper_z Unsupported SkyMapper_SkyMapper.z
 Unsupported Stromgren_b Stromb Generic_Stromgren.b
 Unsupported Stromgren_u Stromu Generic_Stromgren.u
 Unsupported Stromgren_v Stromv Generic_Stromgren.v
@@ -137,7 +137,7 @@ Unsupported Swift_UVM2 Unsupported Unsupported
 Unsupported Swift_UVW1 Unsupported Unsupported
 Unsupported Swift_UVW2 Unsupported Unsupported
 Unsupported Swift_V Unsupported Unsupported
-Unsupported TESS TESS Unsupported
+Unsupported TESS TESS TESS_TESS.Red
 BT Tycho_B Unsupported Unsupported
 VT Tycho_V Unsupported Unsupported
 Unsupported UKIDSS_H Unsupported Unsupported
@@ -235,5 +235,16 @@ Unsupported Unsupported Unsupported HST_NICMOS2.F110M
 Unsupported Unsupported Unsupported HST_NICMOS2.F180M
 Unsupported Unsupported Unsupported HST_NICMOS2.F207M
 Unsupported Unsupported Unsupported HST_NICMOS2.F222M
-
-
+Unsupported Unsupported MIRI_F560W JWST_MIRI.F560W
+Unsupported Unsupported MIRI_F770W JWST_MIRI.F770W
+Unsupported Unsupported NIRSpec_G395M JWST_NIRSpec.G395M_F290LP
+Unsupported Unsupported NIRSpec_G395H JWST_NIRSpec.G395H_F290LP
+Unsupported Unsupported NIRSpec_G235H JWST_NIRSpec.G235M_F170LP
+Unsupported Unsupported NIRSpec_G235M JWST_NIRSpec.G235M_F170LP
+Unsupported Unsupported NIRCam_F322 JWST_NIRCam.F322W2
+Unsupported Unsupported NIRCam_F444 JWST_NIRCam.F444W
+Unsupported Unsupported DSSI_Green Gemini_DSSI.Green
+Unsupported Unsupported DSSI_Red Gemini_DSSI.Red
+Unsupported Unsupported DSSI_Orange Gemini_DSSI.Orange
+Unsupported Unsupported Unsupported Roman_WFI.F062
+Unsupported Unsupported Unsupported Roman_WFI.F087
