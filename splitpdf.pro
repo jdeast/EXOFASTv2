@@ -13,8 +13,11 @@
 ;   IDLFILE - The name of the EXOFAST output IDL file
 ;   MASSCUT - The value to cut on, in solar masses
 ;
+; OPTIONAL INPUTS:
+;   STARNDX - The index of the star whose mass is bimodal. Default is
+;             0 (the primary). Only relevant for multi-star fits,
+;             where MCMCSS.STAR is an NSTARS-element array.
 ; KEYWORDS:
-;
 ;   MKMODELFIGS - If set, it will generate different models that are
 ;                 the most likely solutions of each split
 ;                 distribution. Note that this is fragile, and
@@ -32,18 +35,17 @@
 ; 
 ;  2019/10/11 -- added
 ;  2024/07/16 -- add MKMODELFIGS
+;  2026/09/17 -- added multistar support
 ;-
-pro splitpdf, idlfile, masscut, mkmodelfigs=mkmodelfigs
+pro splitpdf, idlfile, masscut, mkmodelfigs=mkmodelfigs, starndx=starndx
 
 restore, idlfile
 
-;chi2 = reform(*(mcmcss.chi2),mcmcss.nsteps/mcmcss.nchains,mcmcss.nchains)
-;burnndx = getburnndx(chi2,goodchains=goodchains)
-;e = (reform(mcmcss.planet[0].e.value,mcmcss.nsteps/mcmcss.nchains,mcmcss.nchains))[burnndx:*,goodchains]
-;ar = (reform(mcmcss.planet[0].ar.value,mcmcss.nsteps/mcmcss.nchains,mcmcss.nchains))[burnndx:*,goodchains]
-;mstar = (reform(mcmcss.star.mstar.value,mcmcss.nsteps/mcmcss.nchains,mcmcss.nchains))[burnndx:*,goodchains]
+if n_elements(starndx) eq 0 then starndx = 0
 
-mstar = mcmcss.star.mstar.value
+;; NB: mcmcss.star is an NSTARS-element array, so mcmcss.star.mstar.value
+;; is [NSTEPS,NSTARS] -- select one star or the cut is meaningless
+mstar = mcmcss.star[starndx].mstar.value
 chi2 = *(mcmcss.chi2)
 
 highmass = where(mstar gt masscut, complement=lowmass)
