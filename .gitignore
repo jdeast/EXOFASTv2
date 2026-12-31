@@ -11,6 +11,7 @@
 *.pdf
 *.csv
 *.DAT
+*.txz
 *.gz
 exozippy/
 pngs/
