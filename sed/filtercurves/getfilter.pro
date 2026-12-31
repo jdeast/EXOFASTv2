@@ -1,5 +1,5 @@
 pro getfilter, filterid, redo=redo
-
+  
 constants = mkconstants()
 c = constants.c*1d4 ;; microns/s
 
@@ -11,10 +11,19 @@ xmlname = str_replace(filterid,'/','_') + '.xml'
 xmlfilepath = filepath(xmlname,root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
 
 if not file_test(xmlfilepath) then begin
-   print, "no filter with ID " + filterid + ', Attempting to retrieve from svo2'
+   print, 'no filter with ID "' + filterid + '", Attempting to retrieve from svo2'
    url = 'http://svo2.cab.inta-csic.es/theory/fps3/fps.php?ID=' + filterid
-   junk = wget(url, filename=xmlfilepath)
 
+   ;; wget was introduced in IDLv8.5, handle earlier versions
+   if float(!version.release) ge 8.5 then begin
+      ;; regardless of version, IDL still tries to compile wget and fails.
+      ;; Trick IDL's name resolution by obfuscating it through call_function
+      junk =  call_function('wget',url,filename=xmlfilepath)
+;      junk = wget(url, filename=xmlfilepath)
+   endif else begin
+      spawn, 'wget -O ' + xmlfilepath + ' ' + url
+   endelse
+   
    if not file_test(xmlfilepath) then begin
       print, 'retrieval failed, skipping ' + filterid
       return
