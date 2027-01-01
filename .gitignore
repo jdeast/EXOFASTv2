@@ -32,3 +32,5 @@ sed/whitedwarf/teff_*.idl
 sed/whitedwarf/grid_IR/*_IR
 /EXOFASTv2_*.tar.gz
 /EXOFASTv2_*.tar.gz.part
+# experimental CUDA code, kept out of the repo for now
+cuda/
