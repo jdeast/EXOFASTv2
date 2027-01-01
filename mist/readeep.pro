@@ -83,6 +83,12 @@ endif else begin
                               '_vvcrit' + vvcritstr + '_EEPS'])
 endelse
 
+;; the v1.2 tracks live on Zenodo; fetch them on first use
+if not keyword_set(v1_1) then begin
+   if not exofast_fetchdata('mist_v1.2') then $
+      message, 'The MIST v1.2 tracks could not be fetched (see above); set /V1_1 to use the v1.1 tracks instead'
+endif
+
 restore, eepfile
 return, track
 

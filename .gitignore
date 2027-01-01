@@ -26,3 +26,9 @@ mist/MIST_v1.2_tracks/*/*.txz
 sed/filtercurves/*.xml
 sed/filtercurves/*.idl
 parsec/prosen
+# model grids hosted on Zenodo, fetched on first use by exofast_fetchdata.pro
+mist/MIST_v1.2_tracks/
+sed/whitedwarf/teff_*.idl
+sed/whitedwarf/grid_IR/*_IR
+/EXOFASTv2_*.tar.gz
+/EXOFASTv2_*.tar.gz.part

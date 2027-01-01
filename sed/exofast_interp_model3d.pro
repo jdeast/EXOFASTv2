@@ -26,6 +26,11 @@ if n_elements(alpha) eq 0 then alpha = 0.0
 
 nextgen=1
 if keyword_set(whitedwarf) then begin
+   ;; the white-dwarf grid lives on Zenodo; fetch it on first use
+   if not exofast_fetchdata('whitedwarf', logname=logname) then begin
+      lamflam = !values.d_nan
+      return
+   endif
    path=filepath('',root_dir=getenv("EXOFAST_PATH"),subdir=['sed','whitedwarf']) 
    allowedz = [0d0,0d0]
    allowedlogg = [6.5,7.0,7.5,8.0,8.5,9.0,9.5]
