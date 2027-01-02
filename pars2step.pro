@@ -88,7 +88,7 @@ for i=0, ss.nstars-1 do begin
       age = dindgen(ntries)/(ntries-1)*13.82
       rstars = dblarr(ntries)
       for j=0L, ntries-1 do begin
-         junk = massradius_yy3(ss.star[i].mstar.value, ss.star[i].feh.value, age[i], $
+         junk = massradius_yy3(ss.star[i].mstar.value, ss.star[i].feh.value, age[j], $
                                ss.star[i].teff.value,yyrstar=rstar, $
                                sigmab=ss.constants.sigmab/ss.constants.lsun*ss.constants.rsun^2, $
                                gravitysun=ss.constants.gravitysun)
@@ -452,7 +452,7 @@ endelse
       ss.planet[i].logmp.value = alog10(ss.planet[i].mpsun.value)
    endif else if ss.planet[i].mpearth.userchanged then begin
       ;; convert from Earth masses to Solar masses
-      ss.planet[i].mpsun.value = ss.planet[i].mp.value*mearth
+      ss.planet[i].mpsun.value = ss.planet[i].mpearth.value*mearth
       ss.planet[i].logmp.value = alog10(ss.planet[i].mpsun.value)
    endif else if ss.planet[i].msiniearth.userchanged then begin
       ;; convert from Earth masses to Solar masses

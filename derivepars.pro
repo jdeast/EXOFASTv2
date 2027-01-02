@@ -161,7 +161,7 @@ for i=0, ss.nplanets-1 do begin
       endif else begin
          ;; L implicitly defines it
          lsq = ss.planet[i].lsinw.value^2 + ss.planet[i].lcosw.value^2
-         sign = (lsq lt 0.5d0)
+         sign = (lsq ge 0.5d0) ;; same convention as step2pars.pro and pars2step.pro
       endelse
 
 if 0 then begin
@@ -442,7 +442,7 @@ endelse
       te = reform(te,n_elements(te))
       corr = correlate(transpose([[te],[period]]))
       if abs(corr[0,1]) lt mincovar2 then begin
-         mincovars = abs(corr[0,1])
+         mincovar2 = abs(corr[0,1])
          bestepoch2 = epoch
       endif
 

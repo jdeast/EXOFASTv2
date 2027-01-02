@@ -63,7 +63,7 @@ pro csv2nea, csvfile, neafile=neafile, system_name=system_name
   printf, lun, '# Please submit a helpdesk ticket for assistance with this template: https://exoplanetarchive.ipac.caltech.edu/cgi-bin/Helpdesk/nph-genTicketForm'
   printf, lun, ''
 
-  system_name = 'STAR'
+  if n_elements(system_name) eq 0 then system_name = 'STAR'
   stars = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z']
   planets = ['b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z']
 
@@ -75,7 +75,9 @@ pro csv2nea, csvfile, neafile=neafile, system_name=system_name
      ;; loop through every parameter in the csv file
      for i=0L, npars-1 do begin
         
-        match = where((exofast_name eq parbase[i]) and (parndx eq j))
+        ;; only this object's parameters
+        if parndx[i] ne j then continue
+        match = (where(exofast_name eq parbase[i]))[0]
 
         ;; no match, skip it
         if match[0] eq -1 then continue
@@ -92,11 +94,16 @@ pro csv2nea, csvfile, neafile=neafile, system_name=system_name
            if parbase[i] eq 'lstar' then begin
               val = strtrim(alog10(value[i]),2)              
               err1 = strtrim(alog10(double(value[i])+double(uperr[i]))-alog10(value[i]),2)
-              err2 = strtrim(alog10(value[i]) - alog10(double(value[i])-double(loerr[i])),2)
+              err2 = '-'+strtrim(alog10(value[i]) - alog10(double(value[i])-double(loerr[i])),2)
               
               ;; err1 = strtrim(abs(uperr[i]/(value[i]*alog(10d0))),2)
               ;; err2 = '-' + strtrim(abs(loerr[i]/(value[i]*alog(10d0))),2)
-           endif 
+           endif else begin
+              ;; no conversion coded for this parameter; skip it rather
+              ;; than print the previous parameter's values
+              print, 'CSV2NEA: no conversion for ' + parbase[i] + '; skipping it'
+              continue
+           endelse
         endif else begin
            val = strtrim(value[i]*conversion[match],2)
            err1 = strtrim(uperr[i]*conversion[match],2)
@@ -125,7 +132,9 @@ pro csv2nea, csvfile, neafile=neafile, system_name=system_name
      
      for i=0L, npars-1 do begin
         
-        match = where((exofast_name eq parbase[i]) and (parndx eq j))
+        ;; only this object's parameters
+        if parndx[i] ne j then continue
+        match = (where(exofast_name eq parbase[i]))[0]
         ;; no match, skip it
         if match[0] eq -1 then continue
         
@@ -141,10 +150,15 @@ pro csv2nea, csvfile, neafile=neafile, system_name=system_name
            if parbase[i] eq 'lstar' then begin
               val = strtrim(alog10(value[i]),2)              
               err1 = strtrim(alog10(double(value[i])+double(uperr[i]))-alog10(value[i]),2)
-              err2 = strtrim(alog10(value[i]) - alog10(double(value[i])-double(loerr[i])),2)
+              err2 = '-'+strtrim(alog10(value[i]) - alog10(double(value[i])-double(loerr[i])),2)
               ;; err1 = strtrim(abs(uperr[i]/(value[i]*alog(10d0))),2)
               ;; err2 = '-' + strtrim(abs(loerr[i]/(value[i]*alog(10d0))),2)
-           endif 
+           endif else begin
+              ;; no conversion coded for this parameter; skip it rather
+              ;; than print the previous parameter's values
+              print, 'CSV2NEA: no conversion for ' + parbase[i] + '; skipping it'
+              continue
+           endelse
         endif else begin
            val = strtrim(value[i]*conversion[match],2)
            err1 = strtrim(uperr[i]*conversion[match],2)

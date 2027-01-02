@@ -517,7 +517,7 @@ if (size(q2mass))[2] eq 8 then begin
       endif
 
       if q2mass.Jmag gt -9 and (q2mass.e_Jmag lt 1d0) then target.J2M = q2mass.Jmag
-      if q2mass.Hmag gt -9 and (q2mass.e_Hmag lt 1d0) then target.J2M = q2mass.Hmag
+      if q2mass.Hmag gt -9 and (q2mass.e_Hmag lt 1d0) then target.H2M = q2mass.Hmag
            
    endif
 endif

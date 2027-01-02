@@ -136,7 +136,7 @@ while not eof(lun) do begin
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITTT' then begin
             fittt = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'RVEPOCH' then begin
-            rvepoch = double(float(entries[1]))
+            rvepoch = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'ROSSITER' then begin
             rossiter = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'CHEN' then begin

@@ -16,7 +16,12 @@ function rebound_getxyz, times, mass, period, tp, inc, ecc, omega, bigomega, rst
 
   times0 = times - t0
   
-  mean_anom = (-tp*2d0*!dpi/period) mod (2d0*!dpi)
+  ;; mean anomaly at the start of the simulation (absolute time t0,
+  ;; simulation time 0). The central body (period 0) has none.
+  mean_anom = dblarr(n_elements(period))
+  orbiting = where(period gt 0d0)
+  if orbiting[0] ne -1 then $
+     mean_anom[orbiting] = (((t0 - tp[orbiting])/period[orbiting]) mod 1d0)*2d0*!dpi
   rebound = python.import('exofast_rebound')
 
   xyz = rebound.nbody(times0,mass,period,mean_anom,inc,ecc,omega,bigomega)

@@ -308,7 +308,7 @@ endif else if n_elements(star_bound0) eq 1 then begin
 endif else begin
    ;; user supplied; make sure it's legal
    sz = size(star_bound0)
-   maxstar = max(star_bound,min=minstar)
+   maxstar = max(star_bound0,min=minstar)
    if (sz[1] ne 2) or (sz[0] gt 2) or $
       (maxstar gt nstars-1) or $
       (minstar lt 0) then begin
@@ -349,7 +349,7 @@ endelse
 if (n_elements(planet_is_star0) eq 0) or (nplanets eq 0) or (nstars le 1) then begin
    ;; not set (all stars unbound)
    planet_is_star = -1
-endif else if n_elements(planet_is_star) eq 1 then begin
+endif else if n_elements(planet_is_star0) eq 1 then begin
    ;; set as a keyword (planet is star B)
    if nplanets ne 1 or nstars ne 2 then begin
       printandlog, 'PLANET_IS_STAR cannot be set as a keyword without 1 planet and 2 stars',logname
