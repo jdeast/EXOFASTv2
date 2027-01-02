@@ -57,7 +57,7 @@ endif
 if ncol lt 3 then begin
    message, 'RV file (' + filename + ') must contain at least 3 white-space delimited columns (BJD_TDB RV RVerr).',/continue
    message, 'If fitting an SB2, the first line must be "SB2_#, where "#" is the index of the corresponding planet',/continue
-   message, 'The first line (or second line if fitting an SB2) can be a header, if it starts with "#"'
+   message, 'The first line (or second line if fitting an SB2) can be a header, if it starts with "#"',/continue
    message, 'The first line is ' + line
 endif
 
@@ -117,6 +117,7 @@ endif
 
 return, create_struct('bjd',bjd,'rv',rv,'err',err, 'bi',bi,'bierr',bierr,$
                       'label',label,'residuals',dblarr(n_elements(bjd)),$
+                      'timendx',ptr_new(/allocate_heap),$
                       'rm',dblarr(n_elements(bjd)), 'planet',planet,$
                       'nadd',nadd,'nmult',nmult,$
                       'detrendadd',da, 'detrendmult',dm,$

@@ -6,12 +6,16 @@ pro readargs, argfile, priorfile=priorfile, $
               astrompath=astrompath, dtpath=dtpath, $
               fluxfile=fluxfile,mistsedfile=mistsedfile,$
               sedfile=sedfile,specphotpath=specphotpath,$
+              whitedwarf=whitedwarf,$
               fbolsedfloor=fbolsedfloor,teffsedfloor=teffsedfloor, $
               fehsedfloor=fehsedfloor, oned=oned,$
-              yy=yy, nomist=nomist, parsec=parsec, $
+              yy=yy, nomist=nomist, parsec=parsec,v1_1=v1_1, $
               torres=torres, mannrad=mannrad, mannmass=mannmass, $
+              mannsynrad=mannsynrad, mannsynmass=mannsynmass, $
+              massloss=massloss,massemfloor=massemfloor,$
               teffemfloor=teffemfloor, fehemfloor=fehemfloor, $
               rstaremfloor=rstaremfloor,ageemfloor=ageemfloor,$
+              mstaremfloor=mstaremfloor,model_covar=model_covar,$
               fitthermal=fitthermal, fitellip=fitellip, $
               fitreflect=fitreflect, fitphase=fitphase, $
               fitbeam=fitbeam, derivebeam=derivebeam, $
@@ -23,6 +27,7 @@ pro readargs, argfile, priorfile=priorfile, $
               circular=circular, tides=tides, $ 
               alloworbitcrossing=alloworbitcrossing, $
               chen=chen, i180=i180, $
+              search_period_alias=search_period_alias,$
               fitslope=fitslope, fitquad=fitquad, rvepoch=rvepoch, $
               noclaret=noclaret, $
               ttvs=ttvs, tivs=tivs, tdeltavs=tdeltavs, $
@@ -30,24 +35,31 @@ pro readargs, argfile, priorfile=priorfile, $
               rejectflatmodel=rejectflatmodel,$
               noprimary=noprimary, requiresecondary=requiresecondary,$
               fitspline=fitspline, splinespace=splinespace, $
+              fitsubspline=fitsubspline, subsplinespace=subsplinespace, $
               fitramp=fitramp, fitwavelet=fitwavelet, $              
+              planetndx=planetndx,transit_star_ndx=transit_star_ndx,$
+              star_bound=star_bound, link_orbit=link_orbit,$
+              planet_is_star=planet_is_star,$
+              extrachi2func=extrachi2func,$
+              nbody=nbody,$
               fitlogmp=fitlogmp,$
-              novcve=novcve, nochord=nochord, fitsign=fitsign, $
+              fitvcve=fitvcve, fitchord=fitchord, fitsign=fitsign, $
               fittt=fittt, earth=earth, $             
               transitrange=transitrange,rvrange=rvrange,$
               sedrange=sedrange,emrange=emrange, $
               debug=debug, verbose=verbose, delay=delay,$
-              maxsteps=maxsteps, nthin=nthin, maxtime=maxtime, $
+              maxsteps=maxsteps, nthin=nthin, maxmem=maxmem, maxtime=maxtime, $
               maxgr=maxgr, mintz=mintz, $
               dontstop=dontstop, $              
               ntemps=ntemps,tf=tf,keephot=keephot,$
               randomfunc=randomfunc, seed=seed,$
               stretch=stretch,$
+              nthreads=nthreads,$
               skiptt=skiptt, $
               usernote=usernote,$
               mksummarypg=mksummarypg,$
               nocovar=nocovar,$
-              plotonly=plotonly, bestonly=bestonly,$
+              plotonly=plotonly, bestonly=bestonly, $
               logname=logname
 
 ;; first get the log name so we can log any errors
@@ -100,13 +112,17 @@ while not eof(lun) do begin
          endif else if strupcase(strtrim(entries[0],2)) eq 'FEHSEDFLOOR' then begin
             fehsedfloor = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'ONED' then begin
-            oned = boolean(entries[1])
+            oned = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'TEFFEMFLOOR' then begin
             teffemfloor = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'FEHEMFLOOR' then begin
             fehemfloor = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'RSTAREMFLOOR' then begin
             rstaremfloor = double(entries[1])
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MSTAREMFLOOR' then begin
+            mstaremfloor = double(entries[1])
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MODEL_COVAR' then begin
+            model_covar = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'AGEEMFLOOR' then begin
             ageemfloor = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'PREFIX' then begin
@@ -114,11 +130,11 @@ while not eof(lun) do begin
          endif else if strupcase(strtrim(entries[0],2)) eq 'CIRCULAR' then begin
             circular = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITSLOPE' then begin
-            fitslope = boolean(entries[1])
+            fitslope = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITQUAD' then begin
-            fitquad = boolean(entries[1])
+            fitquad = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITTT' then begin
-            fittt = boolean(entries[1])
+            fittt = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'RVEPOCH' then begin
             rvepoch = double(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'ROSSITER' then begin
@@ -148,25 +164,25 @@ while not eof(lun) do begin
          endif else if strupcase(strtrim(entries[0],2)) eq 'MAXTIME' then begin
             maxtime = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'DONTSTOP' then begin
-            dontstop = boolean(entries[1])
+            dontstop = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NTEMPS' then begin
             ntemps = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'TF' then begin
             tf = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'KEEPHOT' then begin
-            keephot = boolean(entries[1])
+            keephot = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'DEBUG' then begin
-            debug = boolean(entries[1])
+            debug = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'VERBOSE' then begin
-            verbose = boolean(entries[1])
+            verbose = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'DELAY' then begin
             delay = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'SEED' then begin
             seed = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'PLOTONLY' then begin
-            plotonly = boolean(entries[1])
+            plotonly = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'BESTONLY' then begin
-            bestonly = boolean(entries[1])            
+            bestonly = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'LONGCADENCE' then begin
             longcadence = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'EXPTIME' then begin
@@ -191,14 +207,20 @@ while not eof(lun) do begin
             nomist = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'PARSEC' then begin
             parsec = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'V1_1' then begin
+            v1_1 = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'MANNRAD' then begin
             mannrad = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'MANNMASS' then begin
             mannmass = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MANNSYNRAD' then begin
+            mannsynrad = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'MANNSYNMASS' then begin
+            mannsynmass = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NOCLARET' then begin
             noclaret = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'TIDES' then begin
-            tides = boolean(entries[1])
+            tides = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NPLANETS' then begin
             nplanets = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'NSTARS' then begin
@@ -220,7 +242,7 @@ while not eof(lun) do begin
          endif else if strupcase(strtrim(entries[0],2)) eq 'TDELTAVS' then begin
             tdeltavs = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'EARTH' then begin
-            earth = boolean(entries[1])
+            earth = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'TRANSITRANGE' then begin
             transitrange = double(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'RVRANGE' then begin
@@ -231,30 +253,50 @@ while not eof(lun) do begin
             emrange = double(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'I180' then begin
             i180 = boolean(json_parse(entries[1],/toarray))
-         endif else if strupcase(strtrim(entries[0],2)) eq 'NOVCVE' then begin
-            novcve = boolean(json_parse(entries[1],/toarray))
-         endif else if strupcase(strtrim(entries[0],2)) eq 'NOCHORD' then begin
-            nochord = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'SEARCH_PERIOD_ALIAS' then begin
+            search_period_alias = boolean(json_parse(entries[1],/toarray))            
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITVCVE' then begin
+            fitvcve = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITCHORD' then begin
+            fitchord = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITSIGN' then begin
             fitsign = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'NOCOVAR' then begin
-            nocovar = boolean(entries[1])
+            nocovar = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'ALLOWORBITCROSSING' then begin
             alloworbitcrossing = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'STRETCH' then begin
-            stretch = boolean(entries[1])
+            stretch = boolean(float(entries[1]))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'NTHREADS' then begin
+            nthreads = long(entries[1])
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITSPLINE' then begin
             fitspline = boolean(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'SPLINESPACE' then begin
             splinespace = double(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITSUBSPLINE' then begin
+            fitsubspline = boolean(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'SUBSPLINESPACE' then begin
+            subsplinespace = double(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'FITWAVELET' then begin
-            fitwavelet = boolean(entries[1])
+            fitwavelet = boolean(float(entries[1]))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'FITRAMP' then begin
+            fitramp = boolean(float(entries[1]))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'PLANETNDX' then begin
+            planetndx = long(entries[1])
+         endif else if strupcase(strtrim(entries[0],2)) eq 'TRANSIT_STAR_NDX' then begin
+            transit_star_ndx = double(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'STAR_BOUND' then begin
+            star_bound = double(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'LINK_ORBIT' then begin
+            link_orbit = double(json_parse(entries[1],/toarray))
+         endif else if strupcase(strtrim(entries[0],2)) eq 'PLANET_IS_STAR' then begin
+            planet_is_star = double(json_parse(entries[1],/toarray))
          endif else if strupcase(strtrim(entries[0],2)) eq 'SKIPTT' then begin
-            skiptt = boolean(entries[1])
+            skiptt = boolean(float(entries[1]))
          endif else if strupcase(strtrim(entries[0],2)) eq 'USERNOTE' then begin
             usernote = entries[1]
          endif else if strupcase(strtrim(entries[0],2)) eq 'MKSUMMARYPG' then begin
-            mksummarypg = boolean(entries[1])
+            mksummarypg = boolean(float(entries[1]))
          endif else begin
             printandlog, entries[0] + ' argument not recognized', logname
          endelse

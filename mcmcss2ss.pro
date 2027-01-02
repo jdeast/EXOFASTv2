@@ -33,6 +33,17 @@ endif else begin
    seddeblend = 0
 endelse
 
+if tag_exist(mcmcss,'novcve') then begin
+   fitvcve = ~mcmcss.novcve
+endif else begin
+   fitvcve = mcmcss.fitvcve
+endelse
+
+if tag_exist(mcmcss,'nochord') then begin
+   fitchord = ~mcmcss.nochord
+endif else begin
+   fitchord = mcmcss.fitchord
+endelse
 
 ss = mkss(rvpath=mcmcss.rvpath, tranpath=mcmcss.tranpath, astrompath=mcmcss.astrompath, dtpath=mcmcss.dtpath, $
           fluxfile=mcmcss.fluxfile, mistsedfile=mcmcss.mistsedfile,$
@@ -54,7 +65,7 @@ ss = mkss(rvpath=mcmcss.rvpath, tranpath=mcmcss.tranpath, astrompath=mcmcss.astr
           chen=mcmcss.chen, yy=mcmcss.yy, torres=mcmcss.torres, nomist=~mcmcss.mist, parsec=mcmcss.parsec, $
           noclaret=~claret, alloworbitcrossing=alloworbitcrossing, logname=mcmcss.logname,$
           fitspline=mcmcss.fitspline, splinespace=mcmcss.splinespace, fitwavelet=mcmcss.fitwavelet, $
-          novcve=mcmcss.novcve, nochord=mcmcss.nochord, fitsign=mcmcss.fitsign, $
+          fitvcve=mcmcss.fitvcve, fitchord=mcmcss.fitchord, fitsign=mcmcss.fitsign, $
           chi2func=mcmcss.chi2func, fittt=mcmcss.fittt, rvepoch=mcmcss.rvepoch,delay=mcmcss.delay,prefix=mcmcss.prefix, $
           sedrange=mcmcss.sedrange, transitrange=mcmcss.transitrange, rvrange=mcmcss.rvrange, emrange=mcmcss.emrange)
 

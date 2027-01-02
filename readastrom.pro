@@ -123,7 +123,8 @@ endelse
 astrom=create_struct('bjdtdb',bjdtdb,'radec',transpose([[ra],[dec]]), 'err',transpose([[raerr],[decerr]]/3600d3),$
                      'obspos',obspos,'epoch',epoch,'band',band,'prettytime',prettytime,'prettyobspos',prettyobspos,$
                      'label', location, 'residuals',transpose([[ra],[dec]])*0d0,'model',transpose([[ra],[dec]])*0d0, $
-                     'userhopa',keyword_set(userhopa), 'rhopa', transpose([[rho],[pa*!dpi/180d0]]), 'rhopaerr', transpose([[rhoerr],[paerr]]))
+                     'userhopa',keyword_set(userhopa), 'rhopa', transpose([[rho],[pa*!dpi/180d0]]), $
+                     'rhopaerr', transpose([[rhoerr],[paerr]]), 'timendx',ptr_new(/allocate_heap))
 
 return, astrom
 

@@ -30,8 +30,8 @@ the exofastv2.pro header, and $EXOFAST_PATH/parnames.README.
 hd106315 - http://adsabs.harvard.edu/abs/2017AJ....153..256R
 
 Fits a two-planet system with long cadence (/LONGCADENCE) K2 data
-(gj9827.Kepler.dat) + SED (gj9827.flux). Note the name of the transit
-lightcurve file must encode the observed band (e.g., Kepler).
+(n20090101.Kepler.K2.dat) + SED (hd106315.flux). Note the name of the
+transit lightcurve file must encode the observed band (e.g., Kepler).
 
 Applies priors on Teff and [Fe/H] to constrain the stellar parameters.
 
@@ -45,7 +45,7 @@ parallax prior from Gaia to constrain the SED.
 gj9827 - http://adsabs.harvard.edu/abs/2017arXiv170901957R
 
 Fits a 3-planet system with long cadence (/LONGCADENCE) K2 data
-(hd106315.Kepler.dat) + SED (hd106315.flux). Note the name of the
+(n20090101.Kepler.K2.dat) + SED (gj9827.flux). Note the name of the
 transit file must encode the observed band (e.g., Kepler).
 
 Disables YY stellar evolutionary tracks (/NOYY) because it is

@@ -46,7 +46,7 @@ loglike = -chi2/2d0
 
 ymin = min(loglike,max=ymax)
 if ymin lt 0 then sign = ' + ' else sign = ' - '
-latex = textoidl('\Delta log(Like)') ; + sign + strtrim(abs(ymax),2)
+latex = exofast_textoidl('\Delta log(Like)') ; + sign + strtrim(abs(ymax),2)
 white = 'ffffff'x
 white = 256L^2*255L + 256L*255 + 255
 black = '000000'x  

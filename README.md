@@ -6,6 +6,9 @@ A tutorial with exercises can be found [here](https://docs.google.com/document/d
 
 For detailed installation directions (and directions for Windows), see [here](https://docs.google.com/document/d/1kcm7_mgfoCdDx6lUeqUJdDkpxtejyTNQf3sIveq3lkk/edit).
 
+A powerpoint with installation instructions and instructions to run a fit is here:
+https://docs.google.com/presentation/d/17d0AELLr1EmO9Sk6R5LJfmBKuBbFvF4Z/edit?usp=sharing&ouid=115738724769758553474&rtpof=true&sd=true
+
 # Installation instructions (linux/mac)
 
 
@@ -14,11 +17,11 @@ License-free use still requires a (free) IDL installation and runs a
 pre-compiled version with the virtual machine. You still must follow
 the installation instructions below.
 
-   - Create an Harris Geospatial account [here](https://www.harrisgeospatial.com/Company/Create-Account).
-   - When logged in, download the latest version of IDL for your platform from [here](http://www.harrisgeospatial.com/MyAccount/Downloads.aspx).
-   
+   - Create an NV5 Geospatial (formerly Harris) account [here](https://portal.nv5geospatialsoftware.com/auth/sign-up).
+   - When logged in, download the latest version of IDL for your platform from [here](https://portal.nv5geospatialsoftware.com/).
+
 ## Additional IDL Astronomy libraries are required
-- IDLAstro. Install it from [here](https://github.com/wlandsman/IDLAstro).
+- IDLAstro (required for use with a license). Install it from [here](https://github.com/wlandsman/IDLAstro).
 - Coyote.  Install it from [here](https://github.com/idl-coyote/coyote).
 ## EXOFASTv2 is best installed with git
 

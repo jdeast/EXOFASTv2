@@ -17,12 +17,12 @@
 ;  TAGS       - A string array specifying the tagnames (parameters) to
 ;               compare. Default is
 ;               ['mstar','rstar','rhostar','logg','teff','feh','initfeh','age','lstar','eep']
-;  LATEXNAMES - A string array specifying the textoidl axis labels
-;               that corresponds to each of the tags above. If not the
-;               same length as TAGS, it will use the structure's latex
-;               property, but that doesn't always look pretty in
-;               textoidl. Empty strings will use the the structure's
-;               latex property.
+;  LATEXNAMES - A string array specifying the exofast_textoidl axis
+;               labels that corresponds to each of the tags above. If
+;               not the same length as TAGS, it will use the
+;               structure's latex property, but that doesn't always
+;               look pretty in exofast_textoidl. Empty strings will
+;               use the the structure's latex property.
 ;  PSNAME     - A string specifying the name of the postscript file to
 ;               output. If not specified, the plots are made to the
 ;               screen.

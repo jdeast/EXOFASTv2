@@ -371,6 +371,7 @@ nattempt = 0L
 defsysv, '!GDL', exists=runninggdl
 t00 = systime(/seconds)
 nthreads=n_elements(thread_array)
+steps_per_gc = round(10000*nthreads/(nthin*ntemps*nchains)) > 1
 
 ;; start MCMC chain
 for i=resumendx,maxsteps-1L do begin
@@ -458,19 +459,37 @@ for i=resumendx,maxsteps-1L do begin
                      for ithread=threadndx+1,nthreads+threadndx do begin   
                         thread = ithread mod nthreads ;; check the oldest thread first
 
-                        ;; Status values: 0=idle, 1=Executing Command, 2=Completed, 3=Error, 4=Aborted 
+                        ;; Status values: 0=idle, 1=Executing Command, 2=Completed, 3=Error, 4=Aborted
                         thread_status = thread_array[thread].obridge->status()
 
                         ;print, thread, thread_status
 
                         ;; if this thread is not executing, use it
-                        if thread_status ne 1 then begin 
-                           
+                        if thread_status ne 1 then begin
+
+                           ;; consume a pending async error (status 3) so the bridge can be reused;
+                           ;; the step result is discarded (equivalent to an infinite chi2 rejection)
+                           if thread_status eq 3 or thread_status eq 4 then begin
+                              catch, bridge_error
+                              if bridge_error ne 0 then catch, /cancel $
+                              else thread_array[thread].obridge->execute, 'print, 0'
+                              catch, /cancel
+                              printandlog, 'WARNING: thread ' + strtrim(thread,2) + $
+                                           ' recovered from error state; step discarded', logname
+                              thread_array[thread].status = 0
+                           endif
+
+                           ;; JDE 2026-03-05
+                           ;; IDL_BRIDGE has a memory leak. clear it up occasionally
+                           ;; only on cleanly-completed threads to avoid raising a pending error
+                           if thread_status eq 2 and i mod steps_per_gc eq 0 then $
+                              thread_array[thread].obridge->execute, 'heap_gc'
+
                            ;; this thread is not executing, use it
                            ;; (and clean up if necessary)
                            breakloop = 1B ;; break repeat loop
                            threadndx = thread
-                           
+
                            ;; clean up the thread if it's done, not just idle
                            if thread_array[thread].status ne 0 then begin
                               swapped = 0B
@@ -571,6 +590,12 @@ for i=resumendx,maxsteps-1L do begin
       !stopnow=1
    endif
 
+   if file_test('stopnow.txt') then begin
+      printandlog, '', logname
+      printandlog, 'Stop requested by file; stopping', logname
+      !stopnow=1
+   endif
+   
    ;; this allows the user to break at any point
    defsysv, '!STOPNOW', exists=stopnowdefined
    if stopnowdefined then begin

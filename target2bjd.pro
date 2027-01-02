@@ -56,6 +56,12 @@
 ;   BJD_TDB    - The time as it would flow in the Barycenter of the
 ;                solar system (BJD_TDB).
 ;
+; OPTIONAL OUTPUTS:
+;   DZCDT      - The time derivative of the light travel time,
+;                d(z/c)/dt (unitless), evaluated at each BJD_TARGET.
+;                Used by BJD2TARGET to invert this function with a
+;                Newton iteration. Only computed if requested.
+;
 ; LIMITATIONS:
 ;   We ignore the distance to the object (plane parallel waves), which
 ;   should have a similar effect as the distance plays in the BJD
@@ -66,12 +72,16 @@
 ; 2011/06: Written by Jason Eastman (OSU)
 
 function target2bjd, bjd_target, inclination=inclination, a=a, tp=tp, $
-                     period=period,e=e, omega=omega, q=q, primary=primary,c=c
+                     period=period,e=e, omega=omega, q=q, primary=primary,c=c,$
+                     dzcdt=dzcdt
 
 if n_elements(q) eq 0 then q = !values.d_infinity
 
 ;; no correction necessary, already in the SSB frame
-if  ~finite(q) and keyword_set(primary) then return, bjd_target
+if  ~finite(q) and keyword_set(primary) then begin
+   dzcdt = 0d0
+   return, bjd_target
+endif
 
 if n_elements(c) eq 0 then c = 173.144483d0 ;; AU/day
 
@@ -106,6 +116,12 @@ else om = omega
 
 ;; z grows with distance
 z = r*sin(trueanom+om)*sin(inclination)
+
+;; d(z/c)/dt, the rate of change of the light travel time
+;; d/dt[r*sin(trueanom+om)] = 2*pi*a/(period*sqrt(1-e^2))*(cos(trueanom+om)+e*cos(om))
+if arg_present(dzcdt) then $
+   dzcdt = (2d0*!dpi/period)*a*factor*sin(inclination)/(c*sqrt(1d0-e^2))*$
+           (cos(trueanom+om) + e*cos(om))
 
 ;; light from a body farther away (z > 0) arrives LATER, so the light
 ;; travel time is ADDED: a transit (planet in front, z < 0) is observed

@@ -64,15 +64,20 @@
 ;              fitted or model values (see issue #17), JDE
 ;-
 function massradius_mist, eep, mstar, initfeh, age, teff, rstar, feh, vvcrit=vvcrit, alpha=alpha, $
-                          mistage=mistage, mistrstar=mistrstar, mistteff=mistteff, mistfeh=mistfeh,$
-                          epsname=epsname, debug=debug, gravitysun=gravitysun, fitage=fitage, $
+                          mistage=mistage, mistrstar=mistrstar, mistteff=mistteff, mistfeh=mistfeh, mistmass=mistmass, $
+                          epsname=epsname, debug=debug, gravitysun=gravitysun, fitage=fitage, initmass=initmass, $
                           ageweight=ageweight, verbose=verbose, logname=logname, trackfile=trackfile, allowold=allowold,$
-                          tefffloor=tefffloor, fehfloor=fehfloor, rstarfloor=rstarfloor, agefloor=agefloor, pngname=pngname, range=range
+                          tefffloor=tefffloor, fehfloor=fehfloor, rstarfloor=rstarfloor, agefloor=agefloor, massfloor=massfloor, pngname=pngname, range=range, v1_1=v1_1, model_covar=model_covar
 
 if n_elements(tefffloor) eq 0 then tefffloor = -1
 if n_elements(fehfloor) eq 0 then fehfloor = -1
 if n_elements(rstarfloor) eq 0 then rstarfloor = -1
 if n_elements(agefloor) eq 0 then agefloor = -1
+if n_elements(massfloor) eq 0 then massfloor = -1
+if n_elements(range) eq 0 then range = dblarr(4)+!values.d_nan
+
+;; include model covariances (!?)
+if n_elements(rstarteffcovar) eq 0 then rstarteffcovar = 0d0
 
 if n_elements(gravitysun) eq 0 then $                                           
    gravitysun = 27420.011d0 ;; cm/s^2                                           
@@ -87,6 +92,11 @@ if n_elements(gravitysun) eq 0 then $
 
 ;; this common block allows us to store the tracks in memory between calls
 common mist_block, tracks, allowedmass, allowedinitfeh, nmass, nfeh, nvvcrit, nalpha
+
+currentmass = mstar
+if n_elements(initmass) eq 1 then begin
+   mstar = initmass
+endif
 
 if mstar lt 0.1d0 or mstar gt 300d0 then begin
    if keyword_set(verbose) then printandlog, 'Mstar (' + strtrim(mstar,2) + ') is out of range [0.1,300]', logname
@@ -191,6 +201,7 @@ allteffs = dblarr(2,2,2)
 allages = dblarr(2,2,2)
 allrstars = dblarr(2,2,2) 
 allageweights = dblarr(2,2,2) 
+allmasses = dblarr(2,2,2) 
 
 for i=0, 1 do begin
    for j=0, 1 do begin
@@ -198,21 +209,23 @@ for i=0, 1 do begin
       ;; only load if it's not already loaded
       if n_elements(*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx])) eq 0 then begin
          *(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]) = $ 
-            readeep(allowedmass[i+minmassndx],allowedinitfeh[j+minfehndx], vvcrit=vvcrit, alpha=alpha)
+            readeep(allowedmass[i+minmassndx],allowedinitfeh[j+minfehndx], vvcrit=vvcrit, alpha=alpha, v1_1=v1_1)
       endif
 
       ;; extract the age, rstar, teff, and current feh of the matching track
+      sz = size((*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx])))
       ages = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[0,*]
       rstars = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[1,*]
       teffs = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[2,*]
       fehs = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[3,*]
       ageweights = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[4,*]
+      if sz[1] gt 5 then masses = (*(tracks[i+minmassndx,j+minfehndx,vvcritndx,alphandx]))[5,*]
 
       ;; make sure we don't overstep the EEP bounds
       neep = n_elements(ages)
       if eep gt neep then begin
          if keyword_set(verbose) then printandlog, 'EEP (' + strtrim(eep,2) + ') is out of range [1,' + strtrim(neep,2) + ']', logname
-         if keyword_set(verbose) then printandlog, '   NOTE: The EEP may be only be invalid for the other stellar parameters. You may wish to tweak mstar, rstar, or Teff instead', logname
+         if keyword_set(verbose) then printandlog, 'NOTE: The EEP may only be invalid for the other stellar parameters. You may wish to tweak mstar, rstar, or Teff instead', logname
          return, !values.d_infinity
       endif
 
@@ -224,6 +237,7 @@ for i=0, 1 do begin
       allteffs[*,i,j] = teffs[mineepndx:mineepndx+1]
       allfehs[*,i,j] = fehs[mineepndx:mineepndx+1]
       allageweights[*,i,j] = ageweights[mineepndx:mineepndx+1]
+      if sz[1] gt 5 then allmasses[*,i,j] = masses[mineepndx:mineepndx+1]
       
    endfor
 endfor
@@ -237,14 +251,26 @@ if float(!version.release) le 8.2 then begin
    mistrstar     = interpolate(allrstars,x_eep, y_mass, z_feh)
    mistteff      = interpolate(allteffs ,x_eep, y_mass, z_feh)
    mistfeh       = interpolate(allfehs  ,x_eep, y_mass, z_feh)
-   ageweight = interpolate(allageweights  ,x_eep, y_mass, z_feh)
+   ageweight     = interpolate(allageweights  ,x_eep, y_mass, z_feh)
+   mistmass      = interpolate(allmasses  ,x_eep, y_mass, z_feh)
+;   if n_elements(initmass) eq 1 or keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then begin
+;      
+;   endif
 endif else begin
    mistage       = interpolate(allages  ,x_eep, y_mass, z_feh,/double)
    mistrstar     = interpolate(allrstars,x_eep, y_mass, z_feh,/double)
    mistteff      = interpolate(allteffs ,x_eep, y_mass, z_feh,/double)
    mistfeh       = interpolate(allfehs  ,x_eep, y_mass, z_feh,/double)
-   ageweight = interpolate(allageweights  ,x_eep, y_mass, z_feh,/double)
+   ageweight     = interpolate(allageweights  ,x_eep, y_mass, z_feh,/double)
+   mistmass      = interpolate(allmasses  ,x_eep, y_mass, z_feh,/double)
+;   if n_elements(initmass) eq 1 or keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then begin
+;   endif
 endelse
+
+massloss_fraction = (mstar-mistmass)/mstar
+if keyword_set(verbose) and massloss_fraction gt 0.01d0 then begin
+   printandlog, 'Mass loss for this star is significant (' + string(massloss_fraction*100,format='(f5.2)') + '%)! See MASSLOSS input', logname
+endif
 
 ;; must be less than the age of the universe
 if mistage lt 0 or (~keyword_set(allowold) and mistage gt 13.82d0) then begin
@@ -253,22 +279,68 @@ if mistage lt 0 or (~keyword_set(allowold) and mistage gt 13.82d0) then begin
 endif
 
 ;; assume 3% model errors at 1 msun, 10% at 0.1 msun, 5% at 10 msun
+;; or overwrite with user supplied floors
 percenterror = 0.03d0 -0.025d0*alog10(mstar) + 0.045d0*alog10(mstar)^2
 
-;; or overwrite with user supplied floors
-if rstarfloor gt 0 then chi2 = ((mistrstar - rstar)/(rstarfloor*mistrstar))^2 + 2d0*alog(rstarfloor*mistrstar) $
-else chi2 = ((mistrstar - rstar)/(percenterror*mistrstar))^2 + 2d0*alog(percenterror*mistrstar)
+if rstarfloor gt 0 then urstar = rstarfloor*mistrstar $
+else urstar = percenterror*mistrstar
 
-if tefffloor gt 0 then chi2 += ((mistteff - teff)/(tefffloor*mistteff))^2 + 2d0*alog(tefffloor*mistteff) $
-else chi2 += ((mistteff - teff)/(percenterror*mistteff))^2 + 2d0*alog(percenterror*mistteff)
+if tefffloor gt 0 then uteff = tefffloor*mistteff $
+else uteff = percenterror*mistteff
 
-if fehfloor gt 0 then chi2 += ((mistfeh - feh)/(fehfloor))^2 $
-else chi2 += ((mistfeh - feh)/(percenterror))^2 + 2d0*alog(percenterror)
-              
-;if keyword_set(fitage) then begin
-   if agefloor gt 0 then chi2 += ((mistage - age)/(agefloor*mistage))^2 + 2d0*alog(agefloor*mistage) $
-   else chi2 += ((mistage - age)/(percenterror*mistage))^2 + 2d0*alog(percenterror*mistage)
-;endif
+if fehfloor gt 0 then ufeh = fehfloor $
+else ufeh = percenterror
+
+if agefloor gt 0 then uage = agefloor*mistage $
+else uage = percenterror*mistage
+
+if keyword_set(model_covar) then begin
+   ;; apply the penalties with model covariance
+   ;; hard code covariance matrix for WASP-39 from R26
+               ;r     teff       feh      age
+   corr = [[ 1.00d0, -0.71d0,   0.60d0, -0.87d0],$
+           [-0.71d0,  1.00d0,  -0.07d0,  0.80d0],$
+           [ 0.60d0, -0.07d0,   1.00d0, -0.42d0],$
+           [-0.87d0,  0.80d0,  -0.42d0,  1.00d0]]
+   npars = n_elements(corr[0,*])
+   diffs = [mistrstar-rstar, mistteff-teff, mistfeh-feh, mistage-age]
+   sigmas = [urstar, uteff, ufeh, uage]
+
+   ;; 4x faster than the vectorized way
+   covar_matrix = dblarr(npars,npars)
+   for i=0,npars-1 do for j=0,npars-1 do covar_matrix[i,j] = corr[i,j]*sigmas[i]*sigmas[j]
+   ;; covar_matrix = corr*(sigmas#replicate(1,4))*(sigmas##replicate(1,4))
+
+   precision_matrix = invert(covar_matrix)
+   chi2 = (diffs ## precision_matrix ## transpose(diffs))[0]
+endif else begin
+   ;; apply the penalties (no model covariance)
+   chi2 = ((mistrstar - rstar)/urstar)^2
+   chi2 += ((mistteff - teff)/uteff)^2
+   chi2 += ((mistfeh - feh)/ufeh)^2 
+   chi2 += ((mistage - age)/uage)^2
+
+   ;print, 'MIST rstar penalty ' + strtrim(((mistrstar - rstar)/urstar)^2,2)
+   ;print, 'MIST teff penalty ' + strtrim(((mistteff - teff)/uteff)^2,2)
+   ;print, 'MIST [Fe/H] penalty ' + strtrim(((mistfeh - feh)/ufeh)^2,2)
+   ;print, 'MIST age penalty ' + strtrim(((mistage - age)/uage)^2,2)
+
+endelse
+
+;; the sigmas scale with fitted/model values, so include their normalization
+chi2 += 2d0*(alog(urstar) + alog(uteff) + alog(ufeh) + alog(uage))
+
+;; penalize for mass loss, assuming error scales as a percentage of the mass lost
+if n_elements(initmass) eq 1 then begin
+   if massfloor gt 0 then chi2 += ((mistmass-initmass)*(mistmass - currentmass)/(massfloor))^2 $
+   else chi2 += ((mistmass-initmass)*(mistmass - currentmass)/(percenterror))^2
+endif
+
+;print, age, mistage
+;print, rstar, mistrstar
+;print, teff, mistteff
+;print, chi2
+;if ~keyword_set(allowold) then stop
 
 ;; plot it
 if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then begin
@@ -318,19 +390,21 @@ if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then b
    ;; interpolate the entire track to plot the isochrone
    mineep = min([202,eep])
    mineep = 1
-   maxeep = 808
+   maxeep = max([808,eep])
    neep = maxeep - mineep + 1
    eepplot = mineep + dindgen(neep)
    mistrstariso = dblarr(neep) + !values.d_nan
    mistteffiso = dblarr(neep) + !values.d_nan
    mistageiso = dblarr(neep) + !values.d_nan
+   mistmassiso = dblarr(neep) + !values.d_nan
 
    for i=0, neep-1 do begin
-      junk = massradius_mist(eepplot[i],mstar,initfeh,age,teff,rstar,feh,mistrstar=mistrstar,mistteff=mistteff,mistage=mistage,/allowold)
+      junk = massradius_mist(eepplot[i],currentmass,initfeh,age,teff,rstar,feh,mistrstar=mistrstar,mistteff=mistteff,mistage=mistage,mistmass=mistmass,/allowold,initmass=mstar)
       if finite(junk) then begin
          mistrstariso[i] = mistrstar
          mistteffiso[i] = mistteff
          mistageiso[i] = mistage
+         mistmassiso[i] = mistmass
       endif
    endfor
 
@@ -339,14 +413,15 @@ if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then b
    mistrstariso = mistrstariso[good]
    mistteffiso = mistteffiso[good]
    mistageiso = mistageiso[good]
+   mistmassiso = mistmassiso[good]
 
    if n_elements(trackfile) ne 0 then $
-      exofast_forprint, mistteffiso, mistrstariso, mistageiso, format='(f0.5,x,f0.5,x,f0.5)', comment='#teff, rstar, age', textout=trackfile
+      exofast_forprint, mistteffiso, mistrstariso, mistageiso, mistmassiso, format='(4(f0.5,x))', comment='#teff, rstar, age, mass', textout=trackfile
 
    ;; make a publication-ready plot of the YY track -- Teff vs logg
-   loggplottrack =  alog10(mstar/(mistrstariso^2)*gravitysun)
+   loggplottrack =  alog10(mistmassiso/(mistrstariso^2)*gravitysun)
    teffplottrack = mistteffiso
-   loggplot =  alog10(mstar/(rstar^2)*gravitysun)
+   loggplot =  alog10(currentmass/(rstar^2)*gravitysun)
 
    if (eep + 3) gt max(eepplot) then mineep = 1 $
    else mineep = 202
@@ -356,6 +431,7 @@ if keyword_set(debug) or keyword_set(epsname) or n_elements(pngname) ne 0 then b
    xmin=max([teffplottrack[use],teff*1.1, teff*0.9],min=xmax) ;; plot range backwards
    ymax = min([loggplot,3,5,loggplottrack[use]],max=ymin)     ;; plot range backwards
 
+   if n_elements(range) eq 0 then range = dblarr(4)+!values.d_nan
    if finite(range[0]) then xmin = range[0]
    if finite(range[1]) then xmax = range[1]
    if finite(range[2]) then ymin = range[2]

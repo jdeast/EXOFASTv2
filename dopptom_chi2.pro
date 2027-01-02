@@ -28,7 +28,7 @@ endif
 
 
 chisqr = 0.0d0;
-convolve_limit = 5. ;; The gaussian broadening has to be less than this factor larger than vsini for it to try and include the rotation kernel. E.g., gaussian broadening ('GaussTerm') = 10km/s, vsini needs to be at least 2km/s. Otherwise just use a gaussian for the shadow.
+convolve_limit = 5d0 ;; The gaussian broadening has to be less than this factor larger than vsini for it to try and include the rotation kernel. E.g., gaussian broadening ('GaussTerm') = 10km/s, vsini needs to be at least 2km/s. Otherwise just use a gaussian for the shadow.
 
 inc = acos(cosi)
 ;b = ar * cosi
@@ -44,11 +44,11 @@ rvel = c/doptom.rspec ;; spectrograph resolution in velocity
 fwhm2sigma = 2d0*sqrt(2d0*alog(2d0))
 
 ;relevantVels = where((velsini gt -1.5) and (velsini lt 1.5))  ; we only care about these, to speed things up
-relevantVels = where(abs(velsini) le 2d0)  ; we only care about these, to speed things up
+relevantVels = where(abs(velsini) le 2d0,nvels)  ; we only care about these, to speed things up
 
-if relevantVels[0] eq -1 then begin
+if nvels lt 4 then begin
    if keyword_set(verbose) then begin
-      printandlog, 'No relevant velocities. Check vsini constraint (vsini=' + strtrim(vsini,2) + ' km/s)', logname
+      printandlog, 'Not enough relevant velocities. Check vsini constraint (vsini=' + strtrim(vsini,2) + ' km/s)', logname
       printandlog, 'Note a vsini prior (in m/s) must be supplied', logname
       printandlog, 'Note VEL in fits file is in km/s. See exofastv2.pro DTPATH documentation for how to create this file.', logname
    endif
@@ -68,7 +68,7 @@ c1 = 2d0 / (!dpi*velwidth)
 
 ;xp = ar * sin(phase*2d0*!dpi)
 ;zp = ar * cos(phase*2d0*!dpi) * cosi
-;up = xp*cos(lambda) + zp*sin(lambda)
+;up = xp*cos(lambda) + zp*sin(lambda) ;; why this sign?
 
 sz = size(doptom.ccf2d)
 nvels = sz[1]
@@ -80,15 +80,23 @@ beta = dblarr(ntimes)
     
 tp = tc - period*exofast_getphase(e,omega,/pri)
 z = exofast_getb2(doptom.bjd, i=inc, a=ar, tperiastron=tp, period=Period, e=e,omega=omega,z2=depth, x2=xp,y2=yp)
-up = xp*cos(lambda) - yp*sin(lambda)
+;; note Collier+ 2010 calls yp zp. 
+up = xp*cos(lambda) - yp*sin(lambda) ;; yp is negative in Collier+2010 eq 10. Is that wrong? This changes the sign of lambda
+;up = xp*cos(lambda) + yp*sin(lambda)
+
+;stop
+
+;esinw = e*sin(omega)
+;bp = ar*cosi*(1d0-e^2)/(1d0+esinw)
+;print, 'dt b = ' + strtrim(bp,2)
+;print, 'dt a/rstar = ' + strtrim(ar,2)
 
 primary = where(depth lt 0,complement=secondary)     
 if primary[0] ne -1 then begin
    exofast_occultquad_cel, z[primary], u1, u2, p, mu1
-   beta[primary] = mu1
+   ;; beta is the amount of light blocked, not the LC
+   beta[primary] = 1d0-mu1
 endif
-
-beta = 1d0-beta                   ; to just get the amount of light blocked, rather than the ligthcurve
 
 doptom.model = dblarr(nvels,ntimes) + median(doptom.ccf2d)
 nrelvel = n_elements(relevantVels)
@@ -178,6 +186,7 @@ minphase = min(phase,max=maxphase)
 sini = sin(inc)
 esinw = e*sin(omega)
 bp = ar*cosi*(1d0-e^2)/(1d0+esinw)
+
 t14 = period/!dpi*asin(sqrt((1d0+p)^2 - bp^2)/(sini*ar))*sqrt(1d0-e^2)/(1d0+esinw)    ;; eq 14, 16  
 t23 = period/!dpi*asin(sqrt((1d0-p)^2 - bp^2)/(sini*ar))*sqrt(1d0-e^2)/(1d0+esinw)    ;; eq 15, 16
 tau = (t14-t23)/2d0

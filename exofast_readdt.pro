@@ -46,6 +46,12 @@ rms = rms0 * errscale
 
 chisqr0 = total(((ccf2d-median(ccf2d))/rms)^2)
 
+bad = where(~finite(ccf2d))
+if bad[0] ne -1 then begin
+   printandlog, 'DT file ' + filename + ' has non-finite values. Fix or exclude it from the input file list. Cannot proceed as is.'
+   stop
+end
+
 dopptom=create_struct('ccf2d',ccf2d,'bjd',bjd,'vel',vel,'stepsize',stepsize,'rms',rms, $
                       'chisqr0',chisqr0,'Rspec',Rspec,'model',model,'resid',resid, $
                       'lambdaRange',lambdaRange,'label',label,'tel',telescope,'night',night, 'planetndx',planetndx)

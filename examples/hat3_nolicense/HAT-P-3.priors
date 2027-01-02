@@ -1,0 +1,14 @@
+#### TICv8.2 ####
+mstar 0.89
+rstar 0.82
+teff  5224
+feh 0.41000 0.08000
+##############
+av 0 -1 0 0.096687450
+# NOTE: the Gaia DR2 parallax (7.4031000) and uncertainty (0.0262000) has been corrected as prescribed in Lindegren+ (2018)
+#parallax 7.43310 0.03524
+# NOTE: the Gaia DR3 parallax (7.4159000) has been corrected by subtracting -0.036882184 mas as prescribed in Lindegren+ 2021
+# NOTE: the Gaia DR3 parallax uncertainty (0.0143000) has been added in quadrature with 0.01 to account for remaining systematic residuals
+parallax 7.45278 0.01745
+# Apparent 2MASS K magnitude for the Mann relation
+appks  9.448000 0.025000

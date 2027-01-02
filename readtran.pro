@@ -199,6 +199,7 @@ transit=create_struct('bjd',bjd,'flux',flux,'err',err,'band',band,'bandstr',band
                       'epoch',0.0,'detrendadd',da,'detrendmult',dm,'label',label,$
                       'minbjd',minbjd,'maxbjd',maxbjd,'timerange',maxbjd-minbjd,$
                       'nadd',nadd,'nmult',nmult,$
+                      'timendx',ptr_new(/allocate_heap),$
                       'residuals',residuals, 'model',model, $
                       'prettytime',prettytime, 'prettymodel',prettymodel,$
                       'detrendaddpars',detrendaddpars, 'detrendmultpars',detrendmultpars, $

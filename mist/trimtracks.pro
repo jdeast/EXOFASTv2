@@ -1,19 +1,22 @@
-;; this trims the MIST EEP tracks (not included) down to the essentials required by
-;; EXOFASTv2 in order to load them faster and take less space. This
-;; should only need to be run when updating the MIST tracks (and
-;; should probably only be run by JDE -- if there are new MIST tracks
-;; you'd like to use, please let me know.
-;; NOTE: the tracks referenced here fix a few problems with the public
-;; tracks as of 2018/02/07
+;; this trims the MIST EEP tracks (see download_mist) down to the
+;; essentials required by EXOFASTv2 in order to load them faster and
+;; take less space. This should only need to be run when updating the
+;; MIST tracks (and should probably only be run by JDE -- if there are
+;; new MIST tracks you'd like to use, please let me know.  NOTE: the
+;; tracks referenced here fix a few problems with the public tracks as
+;; of 2018/02/07
 
 pro trimtracks, v1=v1, mass_evolution=mass_evolution
 
 ;; prioritize files more likely to be used first
-;;files = file_search('MIST_v1.1_tracks/feh_??.??*vvcrit0.?/eeps/?????M.track.eep', count=nfiles)
-files = file_search(['MIST_v1.2_tracks/MIST_v1.2_feh_p?.??*vvcrit0.0_EEPS/?????M.track.eep',$
-                     'MIST_v1.2_tracks/MIST_v1.2_feh_m?.??*vvcrit0.0_EEPS/?????M.track.eep',$
-                     'MIST_v1.2_tracks/MIST_v1.2_feh_??.??*vvcrit0.4_EEPS/?????M.track.eep'],count=nfiles)
-
+if keyword_set(v1) then begin
+   files = file_search('MIST_v1.1_tracks/feh_??.??*vvcrit0.?/eeps/?????M.track.eep', count=nfiles)
+endif else begin
+   files = file_search(['MIST_v1.2_tracks/MIST_v1.2_feh_p?.??*vvcrit0.0_EEPS/?????M.track.eep',$
+                        'MIST_v1.2_tracks/MIST_v1.2_feh_m?.??*vvcrit0.0_EEPS/?????M.track.eep',$
+                        'MIST_v1.2_tracks/MIST_v1.2_feh_??.??*vvcrit0.4_EEPS/?????M.track.eep'],count=nfiles)
+endelse
+   
 for i=0, nfiles-1 do begin
 
    filename=files[i] + '.idl'
@@ -34,6 +37,38 @@ for i=0, nfiles-1 do begin
    eep = dindgen(n_elements(rstar))+1d0
    ageweight = deriv(age,eep) ;; d(EEP)/d(Age) to transform the uniform EEP prior to a uniform Age prior 
 
+
+   ;; this is a stub that could implement model covariances
+   if 0 then begin
+   ;; compute the local jacobian for model covariances
+   dmstar = 0.01 ;; solar masses
+   dinitfeh = 0.001 dex
+   deep = 0.1 ;; EEP
+
+   ;; compute rstar/teff/feh/age/mass at initmass+dmstar, initfeh, eep)
+   drstar_dmstar = (rstar-mistrstar0)/dmstar
+   dteff_dmstar = (teff-mistteff0)/dmstar
+   dfeh_dmstar = (feh-feh0)/dmstar
+   dage_dmstar = (age-age0)/dmstar
+   dmass_dmstar = (mass-mass0)/dmstar
+
+   ;; compute rstar/teff/feh/age/mass at initmass, initfeh+dinitfeh, eep)
+   drstar_dinitfeh = (rstar-rstar0)/dinitfeh
+   dteff_dinitfeh = (teff-mistteff0)/dinitfeh
+   dfeh_dinitfeh = (feh-feh0)/dinitfeh
+   dage_dinitfeh = (age-age0)/dinitfeh
+   dmass_dinitfeh = (mass-mass0)/dinitfeh
+
+   ;; compute rstar/teff/feh/age/mass at initmass, initfeh, eep + deep)
+   drstar_deep = (rstar-rstar0)/deep
+   dteff_deep = (teff-mistteff0)/deep
+   dfeh_deep = (feh-feh0)/deep
+   dage_deep = (age-age0)/deep
+   dmass_deep = (mass-mass0)/deep
+   endif
+ 
+   
+   
    ;; structure better?
 ;   track = create_struct('age',age,'rstar',rstar,'teff',teff,'feh',feh,'mass',mass)
    track = transpose([[age],[rstar],[teff],[feh],[ageweight],[mass]])

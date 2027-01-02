@@ -90,7 +90,7 @@ endelse
 
 
 plotsym, 0,/fill
-plot, wp, p, xrange=[min(wp-widthhm)*0.9,max(wp+widthhm)*1.1],yrange=[min(p-up2arr),max(p+up1arr)],xtitle=textoidl('Wavelength (\mum)'),ytitle=textoidl('R_P/R_*'),psym=8,symsize=0.5,/xlog,/xs
+plot, wp, p, xrange=[min(wp-widthhm)*0.9,max(wp+widthhm)*1.1],yrange=[min(p-up2arr),max(p+up1arr)],xtitle=exofast_textoidl('Wavelength (\mum)'),ytitle=exofast_textoidl('R_P/R_*'),psym=8,symsize=0.5,/xlog,/xs
 
 forprint, wp, p, widthhm, up2arr, up1arr, comment='#wavelength (um),rp/rs,bandpass half width (um), sigma_rp/rs_up, sigma_rp/rs_low',textout=textname
 

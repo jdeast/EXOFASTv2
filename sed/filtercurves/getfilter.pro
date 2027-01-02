@@ -1,5 +1,5 @@
 pro getfilter, filterid, redo=redo
-
+  
 constants = mkconstants()
 c = constants.c*1d4 ;; microns/s
 
@@ -11,10 +11,19 @@ xmlname = str_replace(filterid,'/','_') + '.xml'
 xmlfilepath = filepath(xmlname,root_dir=getenv('EXOFAST_PATH'),subdir=['sed','filtercurves'])
 
 if not file_test(xmlfilepath) then begin
-   print, "no filter with ID " + filterid + ', Attempting to retrieve from svo2'
+   print, 'no filter with ID "' + filterid + '", Attempting to retrieve from svo2'
    url = 'http://svo2.cab.inta-csic.es/theory/fps3/fps.php?ID=' + filterid
-   junk = wget(url, filename=xmlfilepath)
 
+   ;; wget was introduced in IDLv8.5, handle earlier versions
+   if float(!version.release) ge 8.5 then begin
+      ;; regardless of version, IDL still tries to compile wget and fails.
+      ;; Trick IDL's name resolution by obfuscating it through call_function
+      junk =  call_function('wget',url,filename=xmlfilepath)
+;      junk = wget(url, filename=xmlfilepath)
+   endif else begin
+      spawn, 'wget -O ' + xmlfilepath + ' ' + url
+   endelse
+   
    if not file_test(xmlfilepath) then begin
       print, 'retrieval failed, skipping ' + filterid
       return
@@ -91,6 +100,9 @@ filterids = ['GAIA/GAIA2r.Gbp',$
              'GAIA/GAIA3.Grp',$
              'GAIA/GAIA3.G',$
              'Keck/NIRC2.Ks',$
+             'Keck/NIRC2.J',$
+             'Keck/NIRC2.Hcont',$
+             'Keck/NIRC2.Kcont',$
              'Keck/NIRC2.Brgamma',$
              '2MASS/2MASS.J',$
              '2MASS/2MASS.H',$
@@ -116,11 +128,27 @@ filterids = ['GAIA/GAIA2r.Gbp',$
              'WIYN/NESSI.z',$
              'Misc/APASS.B',$
              'Misc/APASS.V',$
+             'Generic/Cousins.R',$
              'Generic/Cousins.I',$
              'Misc/APASS.sdss_g',$
              'Misc/APASS.sdss_r',$
              'Misc/APASS.sdss_i',$
-             'Misc/APASS.sdss_z']
+             'Misc/APASS.sdss_z',$
+             'Generic/Stromgren.u',$
+             'Generic/Stromgren.v',$
+             'Generic/Stromgren.b',$
+             'Generic/Stromgren.y',$
+             'HST/WFPC2-WF.F336W',$
+             'HST/WFPC2-WF.F439W',$
+             'HST/WFPC2-WF.F555W',$
+             'HST/WFPC2-WF.F675W',$
+             'HST/WFPC2-WF.F814W',$
+             'HST/WFPC2-WF.F850LP',$
+             'HST/NICMOS2.F110W',$
+             'HST/NICMOS2.F180M',$
+             'HST/NICMOS2.F207M',$
+             'HST/NICMOS2.F222M'$
+            ]
              
 for i=0L, n_elements(filterids)-1 do begin
    getfilter, filterids[i],/redo

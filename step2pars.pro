@@ -53,7 +53,7 @@ for i=0L, ss.nstars-1 do begin
    ;;if ss.star[i].parallax.fit then ss.star[i].distance.value = 1d3/ss.star[i].parallax.value                                ;; pc
    ss.star[i].fbol.value = (ss.star[i].lstar.value*ss.constants.lsun)/(4d0*!dpi*(ss.star[i].distance.value*ss.constants.pc)^2) ;; cgs
    ss.star[i].rhostar.value = ss.star[i].mstar.value/(ss.star[i].rstar.value^3)*ss.constants.rhosun                            ;; rho_sun
-   ss.star[i].absks.value = ss.star[i].appks.value - 2.5d0*alog10((ss.star[i].distance.value/10d0)^2)                       ;; mag
+   ss.star[i].absks.value = ss.star[i].appks.value - 5d0*alog10(ss.star[i].distance.value/10d0) ;; mag
 endfor   
 
 for j=0, ss.ntel-1 do begin
@@ -71,18 +71,18 @@ for i=0, ss.nplanets-1 do begin
    ss.planet[i].mpearth.value = ss.planet[i].mpsun.value/mearth ;; m_earth
 
    ;; derive the radius of the planet   
-   ss.planet[i].rpsun.value = ss.planet[i].p.value*ss.star[ss.planet[i].starndx].rstar.value ;; r_sun
+   ss.planet[i].rpsun.value = ss.planet[i].p.value*ss.star[ss.planet[i].starndx].rstar.value ;; r_sun   
    ss.planet[i].rp.value = ss.planet[i].rpsun.value/rjup ;; r_jupiter
    ss.planet[i].rpearth.value = ss.planet[i].rpsun.value/rearth ;; r_earth
 
    ;; allow neg planet mass to avoid boundary bias, but can't have neg total mass
    if ss.star[ss.planet[i].starndx].mstar.value + ss.planet[i].mpsun.value le 0d0 then begin
       if keyword_set(verbose) then printandlog, 'Net mass (Mstar + Mp) must be positive; rejecting step', logname
-      return, -1
+      return, 9
    endif
 
    ;; derive period
-   ss.planet[i].period.value = 10^ss.planet[i].logp.value
+   ss.planet[i].period.value = 10^ss.planet[i].logp.value/ceil(ss.planet[i].alias.value)
 
    ;; possible e/omega/i/mp parameterizations are:
    ;; secosw, sesinw, cosi
@@ -92,10 +92,15 @@ for i=0, ss.nplanets-1 do begin
    ;; e, omega, cosi
 
    ;; derive eccentricity and argument of periastron
-   if ss.planet[i].secosw.fit and ss.planet[i].sesinw.fit then begin
+   if (ss.planet[i].secosw.fit and ss.planet[i].sesinw.fit) or $
+      (ss.link_orbit[0] ne -1 and (where(ss.link_orbit eq i))[0] ne -1) then begin
       ss.planet[i].e.value = ss.planet[i].secosw.value^2 + ss.planet[i].sesinw.value^2
       ss.planet[i].omega.value = atan(ss.planet[i].sesinw.value,ss.planet[i].secosw.value)
    endif else if ss.planet[i].vcve.fit then begin
+
+      ;; keep the transit duration ~constant as we jump to different period aliases
+      ;; what does this do to priors?
+      ss.planet[i].vcve.value = ss.planet[i].vcve.value*(ceil(ss.planet[i].alias.value)^(1d0/3d0))
 
       ;; what sign of the quadratic solution?
 ;      if ss.planet[i].sign2.fit then begin
@@ -108,37 +113,15 @@ for i=0, ss.nplanets-1 do begin
          sign = (lsq ge 0.5d0) ;; if L^2 >= 0.5, use the positive solution to the quadratic!
       endelse
 
-if 0 then begin
-      ;; this ensures continuity across the vcve=1 boundary 
-      ;; (as much as physically possible)
-      if ss.planet[i].lsinw2.fit then begin
-         if ss.planet[i].vcve.value gt 1d0 and ss.planet[i].lsinw2.value ge 0 and ~sign then begin
-            ss.planet[i].lsinw.value = -ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value + 1d0
-         endif else if ss.planet[i].vcve.value le 1d0 and ss.planet[i].lsinw2.value lt 0 and sign then begin
-            ss.planet[i].lsinw.value = -ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value - 1d0
-         endif else begin 
-            ss.planet[i].lsinw.value = ss.planet[i].lsinw2.value
-            ss.planet[i].sign.value = ss.planet[i].sign2.value
-         endelse
-      endif
-endif else begin
-;   ss.planet[i].lsinw.value = ss.planet[i].lsinw2.value
-;   ss.planet[i].sign.value = ss.planet[i].sign2.value
-endelse
-
       ;; based on L*cos(omega) and L*sin(omega)
-;if (ss.planet[i].lsinw2.fit or ss.planet[i].lsinw.fit) and ss.planet[i].lcosw.fit then begin
       if ss.planet[i].lsinw.fit and ss.planet[i].lcosw.fit then begin
          ss.planet[i].omega.value = atan(ss.planet[i].lsinw.value, ss.planet[i].lcosw.value)
       endif
 
       ss.planet[i].e.value = vcve2e(ss.planet[i].vcve.value,omega=ss.planet[i].omega.value, sign=floor(ss.planet[i].sign.value))
-
       if ~finite(ss.planet[i].e.value) or ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
          if keyword_set(verbose) then printandlog, 'e is not in range', logname
-         return, -1   
+         return, 10 
       endif
    endif else if ss.planet[i].ecosw.fit and ss.planet[i].esinw.fit then begin
       ;; ecosw, esinw parameterization
@@ -147,8 +130,8 @@ endelse
    endif else if ss.planet[i].e.fit and ss.planet[i].omega.fit then begin
       ;; fit e, omega direct
       if ss.planet[i].e.value lt 0d0 or ss.planet[i].e.value ge 1d0 then begin
-         if keyword_set(verbose) then printandlog, 'Eccentricity not allowed'
-         return, -1
+         if keyword_set(verbose) then printandlog, 'Eccentricity not allowed', logname
+         return, 10
       endif
       ;; scale omega from -pi to pi
       ss.planet[i].omega.value = (ss.planet[i].omega.value mod (2d0*!dpi)) 
@@ -179,7 +162,7 @@ endelse
    ;; abs(p) because p is allowed to be negative to eliminate bias
    if not (ss.planet[i].e.value lt (1d0-1d0/ss.planet[i].ar.value-abs(ss.planet[i].p.value)/ss.planet[i].ar.value)) then begin
       if keyword_set(verbose) then begin
-         printandlog, 'Planet ' + strtrim(i,2) + ' will collide with the star!'+$
+         printandlog, 'Planet ' + strtrim(i,2) + ' will collide with the star! '+$
                       'e= ' + strtrim(ss.planet[i].e.value,2) + $
                       '; a/Rstar=' + strtrim(ss.planet[i].ar.value,2) + $
                       '; Rp/Rstar=' + strtrim(ss.planet[i].p.value,2) + $
@@ -187,13 +170,17 @@ endelse
          printandlog, "a/Rstar is derived using Kepler's law; adjust starting values " + $
                       'for mstar, mp, or period to change it', logname
       endif
-      return, -1
+      return, 11
    endif
 
    ;; error checking -- this should never happen
    if ~finite(ss.planet[i].ar.value) then begin
-      printandlog, 'a/rstar is not finite; this should never happen', ss.logname
-      stop
+      printandlog, 'ERROR: a/rstar is not finite for planet ' + strtrim(i,2) + $
+                   ' (mstar=' + strtrim(ss.star[ss.planet[i].starndx].mstar.value,2) + $
+                   ', period=' + strtrim(ss.planet[i].period.value,2) + $
+                   '). This should never happen; please report.', logname
+      if ss.nthreads eq 1 then stop
+      return, 14
    endif
 
    if ss.planet[i].chord.fit then begin
@@ -232,17 +219,27 @@ endif
    ;; TC2TT can fail at weird inclinations; do this rejection here (instead of exofast_chi2v2.pro) 
    ;; if fitting TT, a primary transit is required (TT->TC conversion may fail if there is no transit). 
    ;; Otherwise, we need a primary or secondary transit (or the MCMC will be hopelessly lost)
-   if (ss.fittran[i] and $
-      ((abs(ss.planet[i].b.value) gt (1d0 + ss.planet[i].p.value) and ~ss.noprimary[i]) or (abs(ss.planet[i].bs.value) gt (1d0 + ss.planet[i].p.value) and ss.requiresecondary[i]) )) or $
-      ss.planet[i].tt.fit then begin
+   if ((ss.fittran[i] or ss.planet[i].tt.fit) and $ ;; it transits
+       ((abs(ss.planet[i].b.value) gt (1d0 + ss.planet[i].p.value) and ~ss.noprimary[i]) or $ ;; primary fit but no primary transit
+        (abs(ss.planet[i].bs.value) gt (1d0 + ss.planet[i].p.value) and ss.requiresecondary[i]) )) then begin ;; secondary fit but no secondary eclipse
       if keyword_set(verbose) then printandlog, 'planet ' + strtrim(i,2) + ' does not transit; rejecting step', logname
-      return, -1
+
+;print, i
+;print, ss.planet.b.value
+;print, ss.planet.bs.value
+;print, ss.planet.p.value
+;print, ss.noprimary
+;print, ss.requiresecondary
+;print, ss.fittran
+;stop
+
+return, 12
    endif else if ss.planet[i].cosi.value lt 0 and ~ss.planet[i].i180 then begin
       if keyword_set(verbose) then printandlog, 'cosi for planet ' + strtrim(i,2) + ' out of bounds; rejecting step', logname
-      return, -1
+      return, 13
    endif else if abs(ss.planet[i].cosi.value) gt 1d0 then begin
       if keyword_set(verbose) then printandlog, 'cosi for planet ' + strtrim(i,2) + ' out of bounds; rejecting step', logname
-      return, -1
+      return, 13
    endif
 
    ;; derive inclination
@@ -251,15 +248,16 @@ endif
 
    ;; derive RV semi-amplitude
    ss.planet[i].k.value = (2d0*!dpi*G/(ss.planet[i].period.value*(ss.star[ss.planet[i].starndx].mstar.value + ss.planet[i].mpsun.value)^2d0))^(1d0/3d0) * $
-                          ss.planet[i].mpsun.value*sin(ss.planet[i].i.value)/sqrt(1d0-ss.planet[i].e.value^2)*ss.constants.rsun/ss.constants.meter/ss.constants.day ;; m/s
-   
+                          ss.planet[i].mpsun.value*sin(ss.planet[i].i.value)/sqrt(1d0-ss.planet[i].e.value^2)*$
+                          ss.constants.rsun/ss.constants.meter/ss.constants.day ;; m/s
+
    ;; Faigler & Mazeh, 2011
    ;; this assumes alpha_beam = 1d0, when in reality it is between 0.8
    ;; and 1.2
    if ss.planet[i].beam.derive and ~ss.planet[i].beam.fit then $
-      ss.planet[i].beam.value = 4d0*ss.planet[i].k.value/(ss.constants.c/ss.constants.meter) ;; eq 1
+      ss.planet[i].beam.value = 1d6*4d0*ss.planet[i].k.value/(ss.constants.c/ss.constants.meter) ;; eq 1, in ppm
 ;   if ss.planet[i].ellipsoidal.derive then $
-;      ss.planet[i].ellipsoidal.value = ss.planet[i].mpsun.value/ss.star[ss.planet[i].starndx].mstar.value*sin(ss.planet[i].i.value)/ss.planet.ar.value^3*sin(ss.planet[i].i.value) ;; eq 2
+;      ss.planet[i].ellipsoidal.value = 1d6*ss.planet[i].mpsun.value/ss.star[ss.planet[i].starndx].mstar.value*sin(ss.planet[i].i.value)/ss.planet[i].ar.value^3*sin(ss.planet[i].i.value) ;; eq 2, in ppm
 
    ;; derive lambda and bigomega
    ss.planet[i].lambda.value = atan(ss.planet[i].lsinlambda.value,ss.planet[i].lcoslambda.value)
@@ -317,5 +315,5 @@ endfor
 ;   ss.band[i].phottobary.value = 1d0/(massfraction-fluxfraction)
 ;endfor
 
-return, 1
+return, 0
 end

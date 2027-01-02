@@ -1,0 +1,37 @@
+# exofast_name, nea_name, conversion
+Period pl_orbper 1 
+a pl_orbmax 1
+rpearth pl_rade 1
+rp pl_radj 1
+mpearth pl_masse 1
+mp pl_massj 1
+mpsiniearth pl_msinie 1
+mpsini pl_msinij 1
+rhop pl_dens 1
+e pl_orbeccen 1
+fave pl_insol 734.75385745775168 # cgs * 10^-9 -> earth = 1d9/1361000d0
+teq pl_eqt 1
+ideg pl_orbincl 1
+t0 pl_tranmid 1 # optimal time of minimum projected separation
+b pl_impar 1
+delta pl_trandep 1
+t14 pl_trandur 24 # days -> hours
+ar pl_ratdor 1
+p pl_ratror 1
+eclipsedepth pl_occdep 1
+tp pl_orbtper 1
+omegadeg pl_orblper 1
+k pl_rvamp 1
+lambdadeg pl_projobliq 1
+# XXX pl_trueobliq 1 # not supported by EXOFASTv2
+teff st_teff 1
+rstar st_rad 1
+mstar st_mass 1
+feh st_metratio 1
+lstar st_lum 0 # solar -> log(solar) must be coded as an exception
+logg st_logg 1
+age st_age 1
+rhostar st_dens 1
+vsini st_vsini 0.001
+# XXX st_rotp 1 # not supported by EXOFASTv2
+gamma st_radv 0.001
